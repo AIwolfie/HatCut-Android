@@ -90,70 +90,88 @@ max = 1
 default = 0
 step = 1
 
+[[param]]
+key = "warp"
+label = "Warp image to corners"
+type = "bool"
+min = 0
+max = 1
+default = 0
+step = 1
+
 # Custom vertices in local half-widths and half-heights.
 [[param]]
 key = "ax"
 label = "A X"
-min = -4
-max = 4
+min = -32
+max = 32
 default = -1
 step = 0.001
 
 [[param]]
 key = "ay"
 label = "A Y"
-min = -4
-max = 4
+min = -32
+max = 32
 default = -1
 step = 0.001
 
 [[param]]
 key = "bx"
 label = "B X"
-min = -4
-max = 4
+min = -32
+max = 32
 default = 1
 step = 0.001
 
 [[param]]
 key = "by"
 label = "B Y"
-min = -4
-max = 4
+min = -32
+max = 32
 default = -1
 step = 0.001
 
 [[param]]
 key = "cx"
 label = "C X"
-min = -4
-max = 4
+min = -32
+max = 32
 default = 1
 step = 0.001
 
 [[param]]
 key = "cy"
 label = "C Y"
-min = -4
-max = 4
+min = -32
+max = 32
 default = 1
 step = 0.001
 
 [[param]]
 key = "dx"
 label = "D X"
-min = -4
-max = 4
+min = -32
+max = 32
 default = -1
 step = 0.001
 
 [[param]]
 key = "dy"
 label = "D Y"
-min = -4
-max = 4
+min = -32
+max = 32
 default = 1
 step = 0.001
+
+[[param]]
+key = "pins"
+label = "Extra points"
+type = "pins"
+min = 0
+max = 60
+default = 0
+step = 1
 
 [wgsl]
 entry = "effect.wgsl"

@@ -47,7 +47,7 @@ use std::sync::Arc;
 use concat_core::{Lut, RevealMap, ShaderPass, Stage, TransitionPass};
 
 use crate::expr::{Expr, Value};
-use crate::manifest::{MAX_CURVE_POINTS, MAX_SHRINK, Manifest, Param, ParamType, Pass, Space};
+use crate::manifest::{MAX_CURVE_POINTS, MAX_EXTRA_PINS, MAX_SHRINK, Manifest, Param, ParamType, Pass, Space};
 
 /// What an effect's shader binds: the layer at group 0, the host's frame
 /// block and the package's own parameters at group 1, its table at group 2
@@ -1581,6 +1581,7 @@ fn stitch(
             ParamType::Point => (Width::Vector(2), "a vec2<f32>"),
             ParamType::Wheel => (Width::Vector(3), "a vec3<f32>"),
             ParamType::Color => (Width::Vector(4), "a vec4<f32>"),
+            ParamType::Pins => (Width::Points(MAX_EXTRA_PINS as u32), "an array<vec4<f32>, 60>"),
             ParamType::Curve => (
                 Width::Points(MAX_CURVE_POINTS as u32),
                 "an array<vec4<f32>, 8>",
@@ -1650,6 +1651,20 @@ fn lay_params(
                     slot.offset + 8,
                     sub("m").unwrap_or_else(|| default_of(&slot.key)),
                 );
+            }
+            ParamType::Pins => {
+                let limit = values.get(&slot.key).copied().unwrap_or_default() as usize;
+                let count = (0..limit.min(MAX_EXTRA_PINS))
+                    .take_while(|i| values.contains_key(&format!("{}.{i}.t", slot.key)))
+                    .count();
+                for index in 0..count {
+                    let at = slot.offset + index * 16;
+                    for (i, axis) in ["x", "y", "t"].iter().enumerate() {
+                        let key = format!("{}.{index}.{axis}", slot.key);
+                        put(at + 4 * i, values.get(&key).copied().unwrap_or_default());
+                    }
+                    put(at + 12, count as f64);
+                }
             }
             ParamType::Curve => {
                 let points = curve_points(values, &slot.key);

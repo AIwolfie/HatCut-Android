@@ -8,6 +8,7 @@ struct Params {
     feather: f32,
     round: f32,
     invert: f32,
+    warp: f32,
     ax: f32,
     ay: f32,
     bx: f32,
@@ -16,6 +17,7 @@ struct Params {
     cy: f32,
     dx: f32,
     dy: f32,
+    pins: array<vec4<f32>, 60>,
 }
 
 // The mask's shapes as signed distances - below zero inside - in units of
@@ -60,11 +62,20 @@ fn mask_custom(q: vec2<f32>, half_size: vec2<f32>) -> f32 {
         vec2<f32>(params.cx, params.cy) * half_size,
         vec2<f32>(params.dx, params.dy) * half_size,
     );
-    var distance2 = mask_dot2(q - points[3]);
+    var distance2 = mask_dot2(q - points[0]);
     var inside = false;
-    var start = points[3];
-    for (var i = 0; i < 4; i++) {
-        let end = points[i];
+    var start = points[0];
+    let count = i32(params.pins[0].w);
+    var pin = 0;
+    var corner = 1;
+    for (var i = 0; i < 4 + count; i++) {
+        var end = points[corner % 4];
+        if (pin < count && params.pins[pin].z < f32(corner)) {
+            end = params.pins[pin].xy * half_size;
+            pin++;
+        } else {
+            corner++;
+        }
         let edge = end - start;
         let v = q - start;
         let along = clamp(dot(v, edge) / max(mask_dot2(edge), 1e-12), 0.0, 1.0);
@@ -108,6 +119,13 @@ fn effect(uv: vec2<f32>) -> vec4<f32> {
         let s = max(hw, hh);
         d = mask_star(vec2<f32>(q.x, -q.y) / s, 1.0, 0.45) * s;
     } else if (shape == 6) {
+        // The compositor places the whole texture on the four corners.
+        // Only feather its source edges here. Invert uses the original cutout.
+        if (params.warp > 0.5 && params.invert <= 0.5) {
+            let edge = min(uv, vec2<f32>(1.0) - uv);
+            let fade = max(params.feather * 0.0025, 1e-6);
+            return vec4<f32>(c.rgb, c.a * smoothstep(0.0, fade, min(edge.x * aspect, edge.y)));
+        }
         d = mask_custom(q, vec2<f32>(hw, hh));
     } else {
         // an ellipse in the box

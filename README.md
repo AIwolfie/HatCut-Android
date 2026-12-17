@@ -70,7 +70,7 @@
 - Multi-select, undo & redo, pinch-to-zoom
 - Speed curves, freeze frame, reverse, volume & fades
 - Crop, straighten, chroma key and keyframes
-- Preset and custom four-point masks with feathering and inversion
+- Preset masks and custom outlines with up to 64 points, feathering and inversion
 - Overlays, layers, blend modes, opacity & animations
 - AutoCut, auto reframe, collage and cover maker
 
@@ -142,10 +142,24 @@
 
 ### Custom masking
 
-Select a clip and open **Edit → Mask → Custom**. Scroll the bottom toolbar to find **Mask**. Drag any corner (A–D) to reshape the visible area. Drag inside the outline to move it, or use two fingers to resize and rotate it. Tap **Adjust → Feather** to soften the edges, or **Invert** to keep the area outside the outline.
+Select a clip, tap **Edit**, then scroll the bottom toolbar to **Mask → Custom**.
+
+- **Warp** pins the image to corners A–D. Drag a corner to change perspective or stretch an overlay beyond its original edges. New custom masks start with Warp on. For a saved mask, tap **Warp** to enable it.
+- Tap any yellow edge to add a point. Drag it to bend the outline or hold it to remove it. You can add up to 60 points alongside the four permanent corners.
+- Points stop at the main video frame. If a saved point is outside the frame, grab its handle at the nearest edge and drag it back in.
+- Turn **Warp** off to cut a shape out of a stationary image, as shown below. **Invert** switches to this mode and keeps the area outside the outline.
+- Drag inside the outline to move it, use two fingers to resize and rotate it, or tap **Adjust → Feather** to soften the edges.
 
 <div align="center">
 <table>
+<tr>
+<td align="center"><img src="docs/images/warp-off.png" alt="A landscape grid clipped within its original height" width="230" /><br><sub><b>Warp off</b></sub></td>
+<td align="center"><img src="docs/images/warp-on.png" alt="The same grid stretched to all four pins in a portrait project" width="230" /><br><sub><b>Warp on</b></sub></td>
+<td align="center"><img src="docs/images/warp-drag.png" alt="Perspective changes as corner B moves up and left" width="230" /><br><sub><b>Move corner B</b></sub></td>
+</tr>
+<tr>
+<td colspan="3" align="center"><img src="docs/images/mask-points.png" alt="Six-point mask with two extra pins reshaping a warped grid" width="230" /><br><sub><b>Add points along the edges</b></sub></td>
+</tr>
 <tr>
 <td align="center"><img src="docs/images/mask-picker.png" alt="Custom beside None in the Mask panel" width="230" /><br><sub><b>Choose Custom</b></sub></td>
 <td align="center"><img src="docs/images/mask-custom.png" alt="Four draggable corners outlining a custom mask on a color-bar clip" width="230" /><br><sub><b>Drag the corners</b></sub></td>

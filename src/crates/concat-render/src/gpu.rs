@@ -51,7 +51,8 @@ const ROW_ALIGN: usize = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize;
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct Vertex {
-    position: [f32; 2],
+    /// Normalised device coordinates and homogeneous weight for corner pins.
+    position: [f32; 3],
     uv: [f32; 2],
     opacity: f32,
     scale: f32,
@@ -65,6 +66,8 @@ struct Vertex {
     shape_b: [f32; 4],
     shape_c: [f32; 4],
 }
+
+mod corners;
 
 /// Vertex data as raw bytes. `Vertex` is `repr(C)` and all `f32`, so its byte
 /// representation is well-defined; this avoids pulling in bytemuck.
@@ -170,7 +173,7 @@ fn mask_coverage(a: vec4<f32>, b: vec4<f32>, c: vec4<f32>, pic: vec2<f32>) -> f3
 
 const SHADER: &str = r#"
 struct VsIn {
-    @location(0) position: vec2<f32>,
+    @location(0) position: vec3<f32>,
     @location(1) uv: vec2<f32>,
     @location(2) opacity: f32,
     @location(3) scale: f32,
@@ -198,7 +201,8 @@ struct VsOut {
 @vertex
 fn vs_main(in: VsIn) -> VsOut {
     var out: VsOut;
-    out.position = vec4<f32>(in.position, 0.0, 1.0);
+    let w = in.position.z;
+    out.position = vec4<f32>(in.position.xy * w, 0.0, w);
     out.uv = in.uv;
     out.opacity = in.opacity;
     out.scale = in.scale;
@@ -639,6 +643,7 @@ fn sampler_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
 /// ground, and the pooled texture masking it - the one white pixel for a
 /// layer without a mask.
 struct Draw {
+    vertices: std::ops::Range<u32>,
     size: (u32, u32),
     texture: usize,
     blend: Blend,
@@ -1189,7 +1194,7 @@ impl WgpuCompositor {
             array_stride: std::mem::size_of::<Vertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &wgpu::vertex_attr_array![
-                0 => Float32x2, 1 => Float32x2, 2 => Float32, 3 => Float32,
+                0 => Float32x3, 1 => Float32x2, 2 => Float32, 3 => Float32,
                 4 => Float32x3, 5 => Float32x2, 6 => Float32x2,
                 7 => Float32x4, 8 => Float32x4, 9 => Float32x4
             ],
@@ -1739,14 +1744,8 @@ impl WgpuCompositor {
             .blend
             .grounded()
             .then(|| self.claim(plan.width, plan.height));
-        draws.push(Draw {
-            size,
-            texture,
-            blend: layer.blend,
-            mask,
-            ground,
-        });
-        vertices.extend_from_slice(&Self::quad(
+        let first = vertices.len() as u32;
+        let quad = Self::quad(
             &geometry,
             &uvs,
             flips,
@@ -1755,7 +1754,26 @@ impl WgpuCompositor {
             layer.shape_uniform(&geometry),
             plan.width,
             plan.height,
-        ));
+        );
+        let warp = layer.effects.iter().find(|pass| {
+            pass.package == "concat.mask"
+                && pass.values.get("shape").is_some_and(|v| v.round() == 6.0)
+                && pass.values.get("warp").is_some_and(|v| *v > 0.5)
+                && pass.values.get("invert").is_none_or(|v| *v <= 0.5)
+        });
+        if let Some(pass) = warp {
+            corners::pin(vertices, quad, &geometry, &pass.values, plan.width, plan.height);
+        } else {
+            vertices.extend_from_slice(&quad);
+        }
+        draws.push(Draw {
+            vertices: first..vertices.len() as u32,
+            size,
+            texture,
+            blend: layer.blend,
+            mask,
+            ground,
+        });
     }
 
     /// The mask a draw binds: the layer's, uploaded, or the one white
@@ -1785,6 +1803,7 @@ impl WgpuCompositor {
         let (width, height) = geometry.fitted;
         let mask = self.mask_of(None);
         let draws = vec![Draw {
+            vertices: 0..6,
             size: source_size,
             texture: source,
             blend: Blend::Normal,
@@ -1794,7 +1813,7 @@ impl WgpuCompositor {
         let corner = |x: f32, y: f32, u: f32, v: f32| {
             let (su, sv) = geometry.uv_of(u, v, flip_h, flip_v);
             Vertex {
-                position: [x, y],
+                position: [x, y, 1.0],
                 uv: [su, sv],
                 opacity: 1.0,
                 scale: 1.0,
@@ -1830,6 +1849,7 @@ impl WgpuCompositor {
     ) {
         let mask = self.mask_of(None);
         draws.push(Draw {
+            vertices: vertices.len() as u32..vertices.len() as u32 + 6,
             size: (width, height),
             texture: index,
             blend: Blend::Normal,
@@ -1837,7 +1857,7 @@ impl WgpuCompositor {
             mask,
         });
         let corner = |x: f32, y: f32, u: f32, v: f32| Vertex {
-            position: [x, y],
+            position: [x, y, 1.0],
             uv: [u, v],
             opacity: opacity.clamp(0.0, 1.0),
             scale: 1.0,
@@ -2175,10 +2195,10 @@ impl WgpuCompositor {
             });
         let size = (target.width(), target.height());
         let mut load = wgpu::LoadOp::Clear(clear);
-        let mut pending: Vec<(usize, &Draw)> = Vec::new();
-        for (index, draw) in draws.iter().enumerate() {
+        let mut pending: Vec<&Draw> = Vec::new();
+        for draw in draws {
             let Some(ground) = draw.ground else {
-                pending.push((index, draw));
+                pending.push(draw);
                 continue;
             };
             self.draw_segment(&mut encoder, view, size, load, &pending);
@@ -2193,7 +2213,7 @@ impl WgpuCompositor {
                     depth_or_array_layers: 1,
                 },
             );
-            self.draw_segment(&mut encoder, view, size, load, &[(index, draw)]);
+            self.draw_segment(&mut encoder, view, size, load, &[draw]);
         }
         if !pending.is_empty() || matches!(load, wgpu::LoadOp::Clear(_)) {
             self.draw_segment(&mut encoder, view, size, load, &pending);
@@ -2209,7 +2229,7 @@ impl WgpuCompositor {
         view: &wgpu::TextureView,
         size: (u32, u32),
         load: wgpu::LoadOp<wgpu::Color>,
-        draws: &[(usize, &Draw)],
+        draws: &[&Draw],
     ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("concat composite"),
@@ -2228,7 +2248,7 @@ impl WgpuCompositor {
             multiview_mask: None,
         });
         pass.set_vertex_buffer(0, self.vertices.slice(..));
-        for &(index, draw) in draws {
+        for draw in draws {
             match draw.ground {
                 Some(ground) => {
                     let which = Blend::GROUNDED
@@ -2249,8 +2269,7 @@ impl WgpuCompositor {
             pass.set_bind_group(0, &self.pool[&draw.size][draw.texture].bind_group, &[]);
             let (mask_w, mask_h, mask) = draw.mask;
             pass.set_bind_group(1, &self.pool[&(mask_w, mask_h)][mask].bind_group, &[]);
-            let first = (index * 6) as u32;
-            pass.draw(first..first + 6, 0..1);
+            pass.draw(draw.vertices.clone(), 0..1);
         }
     }
 
@@ -3552,6 +3571,7 @@ impl WgpuCompositor {
                 position: [
                     px / out_width as f32 * 2.0 - 1.0,
                     1.0 - py / out_height as f32 * 2.0,
+                    1.0,
                 ],
                 uv: [tu, tv],
                 opacity,

@@ -320,6 +320,75 @@ fn a_stabilized_frame_is_the_source_through_its_warp() {
     }
 }
 
+#[test]
+fn inserted_edge_pin_moves_the_warp_and_the_cutout() {
+    let Some(mut gpu) = gpu() else { return };
+    let catalogue = concat_effects::Catalogue::builtin();
+    let mask = catalogue.get("concat.mask").unwrap();
+    let mut params = BTreeMap::from([
+        ("shape".into(), 6.0), ("warp".into(), 1.0),
+        ("width".into(), 100.0), ("height".into(), 100.0),
+        ("pins".into(), 1.0), ("pins.0.t".into(), 0.5),
+        ("pins.0.x".into(), 0.0), ("pins.0.y".into(), -3.0),
+    ]);
+    let mut draw = |values: &BTreeMap<String, f64>| {
+        let mut picture = layer(solid(120, 60, [255, 0, 0, 255]));
+        picture.effects = vec![mask.pass(values, None).unwrap()];
+        let mut top = layer(solid(10, 10, [0, 255, 0, 255]));
+        top.transform.scale = 0.1;
+        gpu.render(&plan(120, 240, vec![picture, top]))
+    };
+    let warp = draw(&params);
+    assert_eq!(warp.pixel(60, 45).unwrap()[0], 255);
+    assert_eq!(warp.pixel(5, 45).unwrap()[0], 0);
+    assert_eq!(warp.pixel(60, 120).unwrap()[1], 255);
+    params.insert("warp".into(), 0.0);
+    params.insert("pins.0.y".into(), 0.8);
+    let cut = draw(&params);
+    assert_eq!(cut.pixel(60, 100).unwrap()[0], 0);
+    assert_eq!(cut.pixel(5, 105).unwrap()[0], 255);
+    params.insert("pins".into(), 0.0);
+    assert_eq!(draw(&params).pixel(60, 100).unwrap()[0], 255);
+}
+
+/// A landscape overlay fitted to a portrait frame would normally occupy
+/// rows 90..150. Pinning must put its pixels above and below those rows.
+#[test]
+fn custom_warp_projects_the_picture_beyond_its_fitted_rectangle() {
+    let Some(mut gpu) = gpu() else { return };
+    let mut picture = layer(gradient(120, 60));
+    let catalogue = concat_effects::Catalogue::builtin();
+    let mask = catalogue.get("concat.mask").expect("built-in mask");
+    let mut params = BTreeMap::from([
+        ("shape".into(), 6.0),
+        ("warp".into(), 1.0),
+        ("width".into(), 100.0),
+        ("height".into(), 100.0),
+        ("ay".into(), -3.0),
+        ("by".into(), -3.0),
+        ("cx".into(), 0.5),
+        ("cy".into(), 3.0),
+        ("dx".into(), -0.5),
+        ("dy".into(), 3.0),
+    ]);
+    let mut draw = |params: &BTreeMap<String, f64>| {
+        picture.effects = vec![mask.pass(params, None).expect("mask shader")];
+        gpu.render(&plan(120, 240, vec![picture.clone()]))
+    };
+    let out = draw(&params);
+    for (x, y, red, green) in [(5, 35, 8, 2), (60, 150, 128, 126), (87, 205, 241, 239)] {
+        let p = out.pixel(x, y).expect("inside");
+        assert!(
+            (i32::from(p[0]) - red).abs() < 10 && (i32::from(p[1]) - green).abs() < 10,
+            "at ({x}, {y}) got {p:?}"
+        );
+    }
+    assert_eq!(&out.pixel(10, 190).unwrap()[..3], &[0, 0, 0]);
+    params.insert("warp".into(), 0.0);
+    let cutout = draw(&params);
+    assert_eq!(&cutout.pixel(5, 35).unwrap()[..3], &[0, 0, 0]);
+}
+
 /// A pass runs over the layer before it is placed: an invert shader
 /// over a red frame composites cyan, and at half intensity the mix, in
 /// light - half of each channel, which BT.1886's 2.4 gamma stores at 191.

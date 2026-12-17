@@ -282,7 +282,13 @@ pub enum ParamType {
     /// point's x and y, the slope the curve leaves it at, and the count of
     /// points. It holds for the clip: it takes no keys.
     Curve,
+    /// Extra mask vertices in perimeter order. Each has x, y and a source
+    /// position t between the four anchors (0=A, 1=B, 2=C, 3=D).
+    Pins,
 }
+
+/// Up to 64 mask points including the four original anchors.
+pub const MAX_EXTRA_PINS: usize = 60;
 
 /// The most points a curve may have.
 pub const MAX_CURVE_POINTS: usize = 8;
@@ -291,7 +297,7 @@ impl ParamType {
     /// Whether the knob is stored as several numbers under dotted keys of
     /// its own, rather than as one number under its key.
     pub fn is_compound(self) -> bool {
-        matches!(self, ParamType::Point | ParamType::Wheel | ParamType::Curve)
+        matches!(self, ParamType::Point | ParamType::Wheel | ParamType::Curve | ParamType::Pins)
     }
 }
 
@@ -792,6 +798,9 @@ impl Manifest {
         let owned = match param.kind {
             ParamType::Point => matches!(rest, "x" | "y"),
             ParamType::Wheel => matches!(rest, "x" | "y" | "m"),
+            ParamType::Pins => rest.split_once('.').is_some_and(|(n, axis)| {
+                n.parse::<usize>().is_ok_and(|n| n < MAX_EXTRA_PINS) && matches!(axis, "x" | "y" | "t")
+            }),
             ParamType::Curve => rest.split_once('.').is_some_and(|(n, axis)| {
                 n.parse::<usize>().is_ok_and(|n| n < MAX_CURVE_POINTS) && matches!(axis, "x" | "y")
             }),
