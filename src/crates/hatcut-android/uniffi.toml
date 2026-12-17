@@ -1,0 +1,5 @@
+# UniFFI bindings of the `hatcut_android` library.
+
+[bindings.kotlin]
+package_name = "online.aiwolfie.hatcut.core"
+cdylib_name = "hatcut_android"
