@@ -218,6 +218,9 @@ fun HomeScreen(
     open: (path: String, incoming: List<Uri>, then: String?) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val app = LocalContext.current.applicationContext
+    val prefs = remember { online.aiwolfie.hatcut.EditorPreferences(app) }
+    var interrupted by remember { mutableStateOf(prefs.interrupted.takeIf { shared.isEmpty() }) }
     var projects by remember { mutableStateOf<List<ProjectSummary>?>(null) }
     var refresh by remember { mutableStateOf(0) }
     var menuFor by remember { mutableStateOf<ProjectSummary?>(null) }
@@ -520,6 +523,16 @@ fun HomeScreen(
                         .onFailure { message = it.userMessage }
                     refresh++
                 }
+            }
+        }
+        projects?.firstOrNull { it.path == interrupted }?.let { project ->
+            HomeConfirm(
+                text = "Editing was interrupted. Reopen “${project.name}” from its last autosave?",
+                confirm = "Reopen",
+                onDismiss = { interrupted = null; prefs.interrupted = null },
+            ) {
+                interrupted = null
+                edit(project.path, emptyList(), null)
             }
         }
         if (about) AboutScreen(onBack = { about = false })
@@ -956,9 +969,9 @@ private fun stamp(ms: Long): String {
 }
 
 private fun size(bytes: Long): String = when {
-    bytes >= 1L shl 30 -> "%.0fGB".format(bytes / (1L shl 30).toDouble())
-    bytes >= 1L shl 20 -> "%.0fMB".format(bytes / (1L shl 20).toDouble())
-    else -> "%.0fKB".format(bytes / 1024.0)
+    bytes >= 1L shl 30 -> "%.1f GB".format(bytes / (1L shl 30).toDouble())
+    bytes >= 1L shl 20 -> "%.1f MB".format(bytes / (1L shl 20).toDouble())
+    else -> "%.0f KB".format(bytes / 1024.0)
 }
 
 /** In Select, in place of the tab bar: all or none, and delete the ticked. */
@@ -997,7 +1010,7 @@ private fun BottomBar(tab: Int, latest: ProjectSummary?, onTab: (Int) -> Unit) {
             listOf(
                 Triple("Edit", LucideIcons.Scissors, 0),
                 Triple("Projects", LucideIcons.Folder, 1),
-                Triple("Me", LucideIcons.UserRound, 2),
+                Triple("Settings", LucideIcons.Settings, 2),
             ).forEach { (label, icon, i) ->
                 val on = tab == i
                 Column(
@@ -1032,15 +1045,39 @@ private fun MeTab(onLicences: () -> Unit, onAbout: () -> Unit, onCleared: (Strin
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val version = remember { appVersion(context) }
-    var cache by remember { mutableStateOf<Long?>(null) }
+    val prefs = remember { online.aiwolfie.hatcut.EditorPreferences(context) }
+    var resolution by remember { mutableIntStateOf(prefs.resolution) }
+    var fps by remember { mutableIntStateOf(prefs.fps) }
+    var awake by remember { mutableStateOf(prefs.keepAwake) }
+    var storage by remember { mutableStateOf<StorageReport?>(null) }
     var clearing by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { cache = withContext(Threads.commands) { cacheSize(context) } }
+    LaunchedEffect(Unit) { storage = withContext(kotlinx.coroutines.Dispatchers.IO) { storageReport(context) } }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Settings", style = ink(22f, FontWeight.Bold))
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-            SettingRow("Clear cache", cache?.let(::size) ?: "") { clearing = true }
+            SectionLabel("Export defaults")
+            ExportChoice("Resolution", listOf(0, 720, 1080, 1440, 2160), resolution, "p") {
+                resolution = it
+                prefs.resolution = it
+            }
+            ExportChoice("Frame rate", listOf(24, 25, 30, 50, 60), fps, " fps") {
+                fps = it
+                prefs.fps = it
+            }
+            SettingRow("Keep screen on during export", if (awake) "On" else "Off") {
+                awake = !awake
+                prefs.keepAwake = awake
+            }
+            SectionLabel("Storage")
+            SettingRow("Available on device", storage?.free?.let(::size) ?: "…", null)
+            SettingRow("Projects and media", storage?.projects?.let(::size) ?: "…", null)
+            SettingRow("Trash", storage?.trash?.let(::size) ?: "…", null)
+            SettingRow("Clear preview cache", storage?.cache?.let(::size) ?: "…",
+                if ((storage?.cache ?: 0L) > 0L) ({ clearing = true }) else null)
+            SectionLabel("HatCut")
+            SettingRow("Autosave and recovery", "Always on", null)
             SettingRow("Licences", null, onLicences)
             SettingRow("About HatCut", null, onAbout)
             SettingRow("Version", version, null)
@@ -1054,8 +1091,15 @@ private fun MeTab(onLicences: () -> Unit, onAbout: () -> Unit, onCleared: (Strin
         ) {
             clearing = false
             scope.launch {
-                val freed = withContext(Threads.commands) { clearCaches(context) }
-                cache = withContext(Threads.commands) { cacheSize(context) }
+                storage = null
+                val (freed, report) = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val removed = previewFiles(context).sumOf { file ->
+                        val bytes = file.length()
+                        if (file.delete()) bytes else 0L
+                    }
+                    removed to storageReport(context)
+                }
+                storage = report
                 onCleared("Cleared ${size(freed)}")
             }
         }
@@ -1151,28 +1195,42 @@ private fun AboutLink(label: String, url: String) {
     )
 }
 
-/** How much the engine could make again if it were deleted (see [clearCaches]). */
-private fun cacheSize(context: android.content.Context): Long {
-    fun sizeOf(f: java.io.File): Long = if (f.isDirectory) f.listFiles().orEmpty().sumOf { sizeOf(it) } else f.length()
-    val app = context.cacheDir.listFiles().orEmpty().filter { it.name != "exports" }.sumOf { sizeOf(it) }
-    val projects = java.io.File(context.filesDir, "projects").listFiles().orEmpty().sumOf { p ->
-        java.io.File(p, "cache").listFiles().orEmpty().filterNot(::kept).sumOf(::sizeOf)
-    }
-    return app + projects
+@Composable
+private fun SectionLabel(label: String) {
+    Text(label, style = ink(14f, FontWeight.SemiBold, Home.Muted),
+        modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 6.dp))
 }
 
-/** A file in a project's cache that a clip shows instead of its media (a reversed, enhanced or steadied copy): never cleared. */
-private fun kept(f: java.io.File): Boolean = listOf("reverse-", "enhance-", "stabilize-").any { f.name.startsWith(it) } && !f.name.contains(".part.")
-
-/** Deletes what the engine can make again: the app's cache and each project's cache folder. */
-private fun clearCaches(context: android.content.Context): Long {
-    fun sizeOf(f: java.io.File): Long = if (f.isDirectory) f.listFiles().orEmpty().sumOf { sizeOf(it) } else f.length()
-    var freed = 0L
-    context.cacheDir.listFiles().orEmpty().filter { it.name != "exports" }.forEach { freed += sizeOf(it); it.deleteRecursively() }
-    java.io.File(context.filesDir, "projects").listFiles().orEmpty().forEach { p ->
-        java.io.File(p, "cache").listFiles().orEmpty().filterNot(::kept).forEach { freed += sizeOf(it); it.deleteRecursively() }
+@Composable
+private fun ExportChoice(label: String, values: List<Int>, current: Int, suffix: String, select: (Int) -> Unit) {
+    Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+        Text(label, style = ink(16f))
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            values.forEach { value ->
+                val selected = current == value
+                Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(8.dp))
+                    .background(if (selected) Palette.Accent else Home.Field)
+                    .clickable { select(value) }, contentAlignment = Alignment.Center) {
+                    Text(if (value == 0) "Auto" else "$value$suffix",
+                        style = ink(12f, FontWeight.Medium, if (selected) Palette.OnAccent else Home.Ink))
+                }
+            }
+        }
     }
-    return freed
+}
+
+private data class StorageReport(val free: Long, val projects: Long, val trash: Long, val cache: Long)
+
+// Only generated artwork. Captures, backgrounds, processed clips and exports may be irreplaceable.
+private fun previewFiles(context: android.content.Context) =
+    java.io.File(context.filesDir, "projects").listFiles().orEmpty().asSequence().flatMap { project ->
+        java.io.File(project, "cache").listFiles().orEmpty().asSequence()
+    }.filter { it.isFile && online.aiwolfie.hatcut.isPreviewFile(it.name) }
+
+private fun storageReport(context: android.content.Context): StorageReport {
+    fun bytes(name: String) = java.io.File(context.filesDir, name).walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    val cache = previewFiles(context).sumOf { it.length() }
+    return StorageReport(context.filesDir.usableSpace, (bytes("projects") - cache).coerceAtLeast(0L), bytes("trash"), cache)
 }
 
 /** The licences the app ships with, one after another. */

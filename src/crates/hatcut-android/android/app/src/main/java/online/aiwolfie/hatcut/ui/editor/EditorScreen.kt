@@ -81,7 +81,16 @@ import kotlin.math.roundToInt
 @Composable
 fun EditorScreen(path: String, incoming: List<Uri>, then: String? = null, close: () -> Unit) {
     val app = LocalContext.current.applicationContext as Application
-    val vm: EditorViewModel = viewModel(key = path, factory = EditorViewModel.Factory(app, path))
+    // Release the session when leaving the project so reopening reads the latest saved file.
+    val owner = remember(path) {
+        object : androidx.lifecycle.ViewModelStoreOwner {
+            override val viewModelStore = androidx.lifecycle.ViewModelStore()
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(owner) {
+        onDispose { owner.viewModelStore.clear() }
+    }
+    val vm: EditorViewModel = viewModel(viewModelStoreOwner = owner, key = path, factory = EditorViewModel.Factory(app, path))
     val scope = rememberCoroutineScope()
     var exporting by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.open(incoming, then) }
@@ -103,8 +112,8 @@ fun EditorScreen(path: String, incoming: List<Uri>, then: String? = null, close:
             if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
                 vm.stop()
                 scope.launch {
-                    saveCover(vm)
                     vm.saveNow()
+                    saveCover(vm)
                 }
             }
         }
@@ -116,8 +125,7 @@ fun EditorScreen(path: String, incoming: List<Uri>, then: String? = null, close:
         scope.launch {
             vm.stop()
             saveCover(vm)
-            vm.close()
-            close()
+            if (vm.close()) close()
         }
     }
 

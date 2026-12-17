@@ -118,6 +118,7 @@ private const val LINKAGE_EXTRA = "capcraftLinkage"
 const val PHOTO_MARK = "photo.txt"
 
 class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app) {
+    val preferences = online.aiwolfie.hatcut.EditorPreferences(app)
     var session: MobileSession? by mutableStateOf(null)
         private set
     var timeline: TimelineView? by mutableStateOf(null)
@@ -177,6 +178,7 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
             opened.onFailure { fail(it); return@launch }
             val s = opened.getOrThrow()
             session = s
+            preferences.interrupted = path
             timeline = withContext(Threads.commands) { s.view() }
             // a photo project opened again exports a picture, as it did when it was made
             if (java.io.File(path, PHOTO_MARK).exists()) {
@@ -584,8 +586,8 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
     }
 
     /** The export settings (the top bar's chip shows the resolution). */
-    var exportResolution: Int? by mutableStateOf(null)
-    var exportFps by mutableStateOf(30)
+    var exportResolution: Int? by mutableStateOf(preferences.resolution.takeIf { it > 0 })
+    var exportFps by mutableStateOf(preferences.fps)
     /** The bitrate chosen, megabits a second, or null for the one suggested for the video. */
     var exportMbps: Int? by mutableStateOf(null)
     /** The export settings sheet is down. */
@@ -956,39 +958,56 @@ class EditorViewModel(app: Application, val path: String) : AndroidViewModel(app
         message = error.userMessage
     }
 
+    // Bound the delay even when edits arrive continuously. A new edit during
+    // a disk write schedules the next checkpoint on the serial command queue.
     private fun scheduleSave() {
-        saveJob?.cancel()
+        if (saveJob?.isActive == true) return
         saveJob = viewModelScope.launch {
-            delay(800)
-            withContext(Threads.commands) { runCatching { session?.save() } }
+            delay(500)
+            saveJob = null
+            checkpoint()
         }
     }
 
-    /** Writes the project now. */
-    suspend fun saveNow() {
-        saveJob?.cancel()
-        withContext(Threads.commands) { runCatching { session?.save() } }
+    private suspend fun checkpoint(): Boolean {
+        val active = session ?: return true
+        val result = withContext(Threads.commands) { runCatching { active.save() } }
+        result.onFailure {
+            android.util.Log.w("HatCut", "Project save failed", it)
+            message = "Could not save changes. Check free space and try again."
+        }
+        return result.isSuccess
     }
 
-    /** Saves now and lets the player go; a project left with nothing on it is deleted. */
-    suspend fun close() {
+    suspend fun saveNow(): Boolean {
         saveJob?.cancel()
+        saveJob = null
+        return checkpoint()
+    }
+
+    suspend fun close(): Boolean {
+        saveJob?.cancel()
+        saveJob = null
         val empty = timeline?.rows?.all { it.clips.isEmpty() } ?: false
+        if (!empty && !checkpoint()) return false
         withContext(Threads.commands) {
             runCatching { pause() }
             runCatching { clearPlayback() }
-            if (empty) {
-                runCatching { online.aiwolfie.hatcut.core.deleteProject(path) }
-            } else {
-                runCatching { session?.save() }
-            }
+            if (empty) runCatching { online.aiwolfie.hatcut.core.deleteProject(path) }
         }
+        if (preferences.interrupted == path) preferences.interrupted = null
+        closed = true
+        return true
     }
+
+    private var closed = false
 
     override fun onCleared() {
         super.onCleared()
-        runCatching { session?.save() }
-        runCatching { clearPlayback() }
+        if (!closed) {
+            runCatching { session?.save() }
+            runCatching { clearPlayback() }
+        }
         session?.destroy()
     }
 

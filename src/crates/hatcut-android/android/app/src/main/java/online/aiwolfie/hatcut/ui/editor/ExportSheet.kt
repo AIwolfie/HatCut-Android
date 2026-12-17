@@ -144,7 +144,7 @@ fun ExportSheet(vm: EditorViewModel, onExport: () -> Unit) {
                 )
                 return@Column
             }
-            val f = FRAME_RATES.indexOf(vm.exportFps).coerceAtLeast(2)
+            val f = FRAME_RATES.indexOf(vm.exportFps).coerceAtLeast(0)
             SettingSlider("Frame rate", if (vm.exportFps >= 50) "Very smooth motion" else "Steady, everyday motion", FRAME_RATES.map { "$it" }, f.toFloat()) {
                 vm.exportFps = FRAME_RATES[it.roundToInt().coerceIn(0, FRAME_RATES.size - 1)]
             }
