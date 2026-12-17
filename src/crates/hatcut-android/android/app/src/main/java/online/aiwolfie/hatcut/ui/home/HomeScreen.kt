@@ -13,7 +13,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
+import online.aiwolfie.hatcut.ui.LocalDark
+import online.aiwolfie.hatcut.ui.LocalThemeChoice
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -162,7 +163,7 @@ private val DarkHome = HomeColors(
 )
 
 private val Home: HomeColors
-    @Composable @ReadOnlyComposable get() = if (isSystemInDarkTheme()) DarkHome else LightHome
+    @Composable @ReadOnlyComposable get() = if (LocalDark.current) DarkHome else LightHome
 
 @Composable
 @ReadOnlyComposable
@@ -227,6 +228,10 @@ fun HomeScreen(
     var renaming by remember { mutableStateOf<ProjectSummary?>(null) }
     var deleting by remember { mutableStateOf<ProjectSummary?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    val help = remember { app.getSharedPreferences("help", android.content.Context.MODE_PRIVATE) }
+    var tutorial by remember { mutableStateOf(shared.isEmpty() && interrupted == null && !help.getBoolean("tutorial_seen", false)) }
+    var feedback by remember { mutableStateOf(false) }
+    var updateRequest by remember { mutableIntStateOf(0) }
     var privacy by remember { mutableStateOf(false) }
     var licences by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
@@ -245,10 +250,14 @@ fun HomeScreen(
     // the Projects tab, however it is reached, takes the mark of the project just edited off
     LaunchedEffect(tab) { if (tab == 1) JustEdited.path = null }
 
+    val files = projectActions(message = { message = it }, refresh = { refresh++ })
     // a project opened here is the one the Projects tab shows on coming back
     fun edit(path: String, incoming: List<Uri>, then: String?) {
-        JustEdited.path = path
-        open(path, incoming, then)
+        val enter = {
+            JustEdited.path = path
+            open(path, incoming, then)
+        }
+        if (incoming.isEmpty()) files.inspect(path, enter) else enter()
     }
 
     LaunchedEffect(refresh) {
@@ -396,7 +405,12 @@ fun HomeScreen(
                         onShowTrash = { showingTrash = it; managing = null },
                         onTrashMenu = { trashMenu = it },
                     )
-                    else -> SettingsTab(onPrivacy = { privacy = true }, onLicences = { licences = true }, onAbout = { about = true }, onCleared = { message = it })
+                    else -> SettingsTab(
+                        onRestoreBackup = files.restore,
+                        onTutorial = { tutorial = true }, onFeedback = { feedback = true },
+                        onCheck = { updateRequest++ }, onPrivacy = { privacy = true },
+                        onLicences = { licences = true }, onAbout = { about = true }, onCleared = { message = it },
+                    )
                 }
             }
             val picked = managing
@@ -455,6 +469,8 @@ fun HomeScreen(
             ProjectSheet(
                 p,
                 onDismiss = { menuFor = null },
+                onBackup = { menuFor = null; files.backup(p) },
+                onRepair = { menuFor = null; files.inspect(p.path) { message = "Media check complete" } },
                 onRename = { menuFor = null; renaming = p },
                 onDuplicate = {
                     menuFor = null
@@ -535,6 +551,18 @@ fun HomeScreen(
         if (about) AboutScreen(onBack = { about = false })
         if (privacy) PrivacyScreen { privacy = false }
         if (licences) LicencesScreen(onBack = { licences = false })
+        if (tutorial && shared.isEmpty()) {
+            Tutorial(close = {
+                help.edit().putBoolean("tutorial_seen", true).apply()
+                tutorial = false
+            }, create = { tab = 0; newVideo() })
+        }
+        if (feedback) Feedback(appVersion(app), EMAIL) { feedback = false }
+        val idle = !files.busy && !tutorial && !feedback && !about && !privacy && !licences &&
+            !audioTools && !photoTools && shared.isEmpty() && capture == null &&
+            online.aiwolfie.hatcut.ui.common.MediaPick.request == null &&
+            projects?.none { it.path == interrupted } == true
+        PlayUpdates(automatic = idle && tab == 0, settings = idle && tab == 2, manualRequest = updateRequest, message = { message = it })
         Toast(message) { message = null }
     }
 }
@@ -1039,7 +1067,11 @@ private fun BottomBar(tab: Int, latest: ProjectSummary?, onTab: (Int) -> Unit) {
 
 /** The app's settings: one tall row a setting, its value or a chevron at the right. */
 @Composable
-private fun SettingsTab(onPrivacy: () -> Unit, onLicences: () -> Unit, onAbout: () -> Unit, onCleared: (String) -> Unit) {
+private fun SettingsTab(
+    onRestoreBackup: () -> Unit,
+    onTutorial: () -> Unit, onFeedback: () -> Unit, onCheck: () -> Unit,
+    onPrivacy: () -> Unit, onLicences: () -> Unit, onAbout: () -> Unit, onCleared: (String) -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val version = remember { appVersion(context) }
@@ -1056,6 +1088,23 @@ private fun SettingsTab(onPrivacy: () -> Unit, onLicences: () -> Unit, onAbout: 
             Text("Settings", style = ink(22f, FontWeight.Bold))
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            SectionLabel("Appearance")
+            val theme = LocalThemeChoice.current
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("System", "Light", "Dark").forEach { mode ->
+                    val chosen = theme.value == mode
+                    Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(10.dp))
+                        .background(if (chosen) Palette.Accent else Home.Field)
+                        .clickable {
+                            theme.value = mode
+                            context.getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE)
+                                .edit().putString("theme", mode).apply()
+                        }, contentAlignment = Alignment.Center) {
+                        Text(mode, style = ink(15f, FontWeight.Medium, if (chosen) Palette.OnAccent else Home.Ink))
+                    }
+                }
+            }
             SectionLabel("Export defaults")
             ExportChoice("Resolution", listOf(0, 720, 1080, 1440, 2160), resolution, "p") {
                 resolution = it
@@ -1070,11 +1119,16 @@ private fun SettingsTab(onPrivacy: () -> Unit, onLicences: () -> Unit, onAbout: 
                 prefs.keepAwake = awake
             }
             SectionLabel("Storage")
+            SettingRow("Restore project backup", null, onRestoreBackup)
             SettingRow("Available on device", storage?.free?.let(::size) ?: "…", null)
             SettingRow("Projects and media", storage?.projects?.let(::size) ?: "…", null)
             SettingRow("Trash", storage?.trash?.let(::size) ?: "…", null)
             SettingRow("Clear preview cache", storage?.cache?.let(::size) ?: "…",
                 if ((storage?.cache ?: 0L) > 0L) ({ clearing = true }) else null)
+            SectionLabel("Help and updates")
+            SettingRow("Getting started", null, onTutorial)
+            SettingRow("Report a bug or send feedback", null, onFeedback)
+            SettingRow("Check for updates", null, onCheck)
             SectionLabel("Privacy")
             SettingRow("Privacy Policy", null, onPrivacy)
             SettingRow("App permissions", null) {
@@ -1192,7 +1246,7 @@ private const val GITHUB_URL = "https://github.com/AIwolfie"
 private const val YOUTUBE_URL = "https://youtube.com/@AIwolfie"
 private const val EMAIL = "mayankmalaviya3@gmail.com"
 
-/** What HatCut is, who made it, and that it is nobody else's app. */
+/** Project credits and contact links. */
 @Composable
 private fun AboutScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -1209,11 +1263,6 @@ private fun AboutScreen(onBack: () -> Unit) {
             Text(
                 "A free video editor that keeps your work on your phone. Built on Concat's engine; free " +
                     "software under the GNU Affero General Public License, version 3 or later.",
-                style = ink(13f, color = Home.Muted).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
-            )
-            Spacer(Modifier.height(16.dp))
-            Text(
-                "Not affiliated with or endorsed by ByteDance or CapCut.",
                 style = ink(13f, color = Home.Muted).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
             )
             Spacer(Modifier.height(20.dp))
@@ -1376,7 +1425,7 @@ private fun TrashSheet(p: ProjectSummary, onDismiss: () -> Unit, onRestore: () -
 
 /** A project's menu: its cover and name at the top, then one row an action. */
 @Composable
-private fun ProjectSheet(p: ProjectSummary, onDismiss: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit) {
+private fun ProjectSheet(p: ProjectSummary, onBackup: () -> Unit, onRepair: () -> Unit, onDismiss: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit) {
     val cover = rememberCover(p)
     Scrim(onDismiss, Alignment.BottomCenter) {
         Column(
@@ -1398,6 +1447,8 @@ private fun ProjectSheet(p: ProjectSummary, onDismiss: () -> Unit, onRename: () 
             Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp).height(1.dp).background(Home.Hairline))
             SheetRow(LucideIcons.Pencil, "Rename", onRename)
             SheetRow(LucideIcons.Copy, "Duplicate", onDuplicate)
+            SheetRow(LucideIcons.Download, "Back up project", onBackup)
+            SheetRow(LucideIcons.RotateCcw, "Relink missing media", onRepair)
             SheetRow(LucideIcons.Trash2, "Delete", onDelete)
         }
     }
@@ -1463,7 +1514,7 @@ private fun RenameSheet(current: String, onDismiss: () -> Unit, onDone: (String)
 
 /** A question in a card: Cancel, or the action. */
 @Composable
-private fun HomeConfirm(text: String, confirm: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+internal fun HomeConfirm(text: String, confirm: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     Scrim(onDismiss, Alignment.Center) {
         Column(
             Modifier.padding(horizontal = 40.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Home.Sheet).padding(20.dp),

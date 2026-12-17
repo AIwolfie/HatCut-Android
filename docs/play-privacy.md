@@ -5,6 +5,7 @@
 - Publish [privacy.html](privacy.html) as a public HTML page over HTTPS. Confirm the developer name, email, retention practices and effective date. Test the final URL without signing in, then enter it in Play Console. The Android build bundles the same file under Settings → Privacy Policy. Rebuild whenever that file changes. [User Data policy](https://support.google.com/googleplay/android-developer/answer/10144311)
 - Check the final release bundle's merged permissions and dependencies. Confirm there is no broad photo, video, audio, storage or advertising ID access. The app uses [Android Photo Picker](https://developer.android.com/training/data-storage/shared/photopicker) or the system file picker. Android can grant persistent access to individual items saved to Sounds. Forget saved sounds releases those grants.
 - Review Data safety against the shipped version and network traffic. Local-only edits, recordings and project copies stay on the device. Check third-party download destinations, IP addresses, request metadata, purpose, retention and any added SDKs before certifying responses. Test optional downloads and the offline path. [Data safety guidance](https://support.google.com/googleplay/android-developer/answer/10787469)
+- Review [Play In-App Updates data safety](https://developer.android.com/guide/playcore/in-app-updates#data-safety) for device metadata, app version and installed modules and asset packs. Feedback opens a user-reviewed email draft.
 - Current app access requires no account. There are no ad units in this version. Review these answers again before monetizing.
 - Declare foreground service use in Play Console for both types present in the bundle. Suggested explanation follows.
 
@@ -19,6 +20,12 @@ Record a short demonstration showing export, background progress, reopening and 
 3. Deny microphone access and import audio. Grant access, record a voice-over and leave the app. Verify recording stops.
 4. Deny notifications and export anyway. Enable notifications in Settings, repeat, and cancel a background export. Check Android 14 and 15 or newer.
 5. Read the policy in airplane mode, test the contact link, then verify the hosted page matches the bundled text.
+
+## Project and diagnostics tests
+
+- Restore a trusted archive on another phone and confirm timeline edits, custom masks, audio, and embedded media. Verify the original project still opens. Test low storage and incomplete archives.
+- Check Report a bug with and without a local crash report. Confirm the user can remove the report and that the email draft contains diagnostic details only when selected.
+- Check the [Play review flow](https://developer.android.com/guide/playcore/in-app-review/test) on an eligible testing track. The app requests a review after successful exports and never asks for a particular rating. Review the [Play SDK data safety notes](https://developer.android.com/guide/playcore/in-app-review#data-safety).
 
 ## Before adding advertising or login
 

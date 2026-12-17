@@ -135,6 +135,15 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
             val res = if (gif) vm.gifSize else exportResolutionOf(vm)
             val dims = exportSize(t.width, t.height, res.toUInt())
             val kbps = exportKbps(vm, dims[0].toInt(), dims[1].toInt())
+            if (!photo && !gif) {
+                val issue = withContext(Dispatchers.IO) {
+                    videoCompatibility(dims[0].toInt(), dims[1].toInt(), vm.exportFps, kbps)
+                }
+                if (issue != null) {
+                    stage = Stage.Failed(issue)
+                    return@LaunchedEffect
+                }
+            }
             val required = requiredBytes(t.durationUs, kbps, dims[0].toLong() * dims[1].toLong(),
                 if (gif) vm.gifFps else 0, photo)
             val available = withContext(Dispatchers.IO) {
@@ -319,6 +328,7 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
                     }
                 }
                 is Stage.Done -> {
+                    ExportReview()
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Glyph(LucideIcons.CircleCheck, Palette.Accent, size = 20.dp)
                         Spacer(Modifier.width(6.dp))
@@ -342,6 +352,10 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
                             attempt++
                         }.padding(horizontal = 24.dp, vertical = 10.dp),
                     ) { Text("Try again", style = Type.BodyStrong.copy(color = Color.White)) }
+                    Text("Change export settings", style = Type.BodyStrong, modifier = Modifier.clickable {
+                        onClose()
+                        vm.exportSheet = true
+                    }.padding(12.dp))
                 }
             }
         }

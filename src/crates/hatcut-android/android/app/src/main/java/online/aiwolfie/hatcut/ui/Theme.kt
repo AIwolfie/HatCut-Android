@@ -2,6 +2,12 @@ package online.aiwolfie.hatcut.ui
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -65,17 +71,32 @@ object Type {
     val DockLabel = TextStyle(color = Palette.Text, fontSize = 10.sp)
 }
 
+internal val LocalDark = staticCompositionLocalOf { true }
+internal val LocalThemeChoice = staticCompositionLocalOf<androidx.compose.runtime.MutableState<String>> { error("Theme missing") }
+
 @Composable
 fun HatCutTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Palette.Accent,
-            onPrimary = Palette.OnAccent,
-            background = Palette.Black,
-            surface = Palette.Panel,
-            onSurface = Palette.Text,
-            onBackground = Palette.Text,
-        ),
-        content = content,
-    )
+    val context = LocalContext.current
+    val choice = remember {
+        val prefs = context.getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE)
+        androidx.compose.runtime.mutableStateOf(prefs.getString("theme", "System") ?: "System")
+    }
+    val dark = when (choice.value) {
+        "Dark" -> true
+        "Light" -> false
+        else -> isSystemInDarkTheme()
+    }
+    CompositionLocalProvider(LocalDark provides dark, LocalThemeChoice provides choice) {
+        MaterialTheme(
+            colorScheme = if (!dark) lightColorScheme(primary = Color(0xFF006B78)) else darkColorScheme(
+                primary = Palette.Accent,
+                onPrimary = Palette.OnAccent,
+                background = Palette.Black,
+                surface = Palette.Panel,
+                onSurface = Palette.Text,
+                onBackground = Palette.Text,
+            ),
+            content = content,
+        )
+    }
 }

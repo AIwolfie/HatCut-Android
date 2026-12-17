@@ -198,6 +198,23 @@ Select a clip, tap **Edit**, then scroll the bottom toolbar to **Mask → Custom
 
 ---
 
+## Project safety and playback
+
+- Open a project's menu in **Projects** and choose **Back up project**. Store the ZIP privately. It contains the edit, project media and recordings without encryption. Use **Settings → Restore project backup** to import a trusted ZIP as a new project.
+- HatCut checks for missing project media when opening a project. You can also use **Relink missing media** in its menu. Select the original file for each missing source to preserve timing and edits.
+- Playback adapts its preview resolution to memory and skipped frames. A paused preview returns to higher detail. Export resolution is independent. Video export checks the device's H.264 encoding capabilities before rendering.
+- Choose **System**, **Light** or **Dark** in Settings. The editing canvas and timeline retain a dark background.
+- A recent crash summary can be reviewed, deleted or included in an email via **Settings → Report a bug or send feedback**. No crash reports are automatically sent by HatCut.
+- Google Play may request a review after three successful exports. The app waits at least 90 days between requests.
+
+## Help and updates
+
+The first launch includes a short editing tutorial. Replay it under **Settings → Getting started**. **Report a bug or send feedback** opens a draft in your email app for review.
+
+Google Play builds check for updates on Home. A dismissed version can be offered again after 24 hours. **Settings → Check for updates** checks immediately. When a flexible update finishes downloading, return Home and choose when to restart. Sideloaded debug APKs cannot receive Play updates.
+
+To [test updates through Google Play](https://developer.android.com/guide/playcore/in-app-updates/test), install the first build with update support from an internal testing track. Publish a second build to that track with a higher version code, the same application ID and the same signing identity. Use the eligible tester account to open the older build once the new release is available.
+
 ## 📥 Download
 
 HatCut is in **beta**. Grab the latest APK from the GitHub Releases page:

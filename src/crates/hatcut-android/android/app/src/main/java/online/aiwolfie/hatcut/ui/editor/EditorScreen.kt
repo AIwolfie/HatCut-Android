@@ -155,44 +155,47 @@ fun EditorScreen(path: String, incoming: List<Uri>, then: String? = null, close:
     // how far above the screen's foot the preview ends: a notice shows just above it, as the reference's do
     var belowPreview by remember { mutableStateOf(0f) }
     val density = androidx.compose.ui.platform.LocalDensity.current
-    Box(Modifier.fillMaxSize().background(Palette.EditorTop)) {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            TopBar(vm = vm, onClose = ::leave, onExport = ::export)
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                // the preview and the timeline share what the bars leave, about 60:40
-                val free = maxHeight - EditorMetrics.PlayBarHeight
-                val timelineHeight = maxOf(EditorMetrics.TimelineHeight, free * 0.4f)
-                vm.timelineHeight = timelineHeight
-                vm.areaHeight = maxHeight
-                Column(Modifier.fillMaxSize()) {
-                    Box(
-                        Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { at ->
-                            val root = at.findRootCoordinates().size.height
-                            belowPreview = root - at.boundsInRoot().bottom
-                        },
-                    ) {
-                        // under the full-screen player it is hidden, and would make every frame a second time
-                        if (!vm.fullscreen) Preview(vm, Modifier.fillMaxSize())
-                    }
-                    PlayBar(vm)
-                    Box(Modifier.fillMaxWidth().height(timelineHeight)) {
-                        Timeline(vm, Modifier.fillMaxSize())
+    // Preserve the high-contrast editing controls and neutral canvas in either appearance.
+    androidx.compose.material3.MaterialTheme(colorScheme = androidx.compose.material3.darkColorScheme(primary = Palette.Accent)) {
+        Box(Modifier.fillMaxSize().background(Palette.EditorTop)) {
+            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                TopBar(vm = vm, onClose = ::leave, onExport = ::export)
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                    // the preview and the timeline share what the bars leave, about 60:40
+                    val free = maxHeight - EditorMetrics.PlayBarHeight
+                    val timelineHeight = maxOf(EditorMetrics.TimelineHeight, free * 0.4f)
+                    vm.timelineHeight = timelineHeight
+                    vm.areaHeight = maxHeight
+                    Column(Modifier.fillMaxSize()) {
+                        Box(
+                            Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { at ->
+                                val root = at.findRootCoordinates().size.height
+                                belowPreview = root - at.boundsInRoot().bottom
+                            },
+                        ) {
+                            // under the full-screen player it is hidden, and would make every frame a second time
+                            if (!vm.fullscreen && !exporting) Preview(vm, Modifier.fillMaxSize())
+                        }
+                        PlayBar(vm)
+                        Box(Modifier.fillMaxWidth().height(timelineHeight)) {
+                            Timeline(vm, Modifier.fillMaxSize())
+                        }
                     }
                 }
+                Box(Modifier.fillMaxWidth().background(Palette.Timeline).navigationBarsPadding()) { Dock(vm) }
             }
-            Box(Modifier.fillMaxWidth().background(Palette.Timeline).navigationBarsPadding()) { Dock(vm) }
+            PanelHost(vm)
+            if (vm.recording && vm.prompter.isNotBlank()) Teleprompter(vm.prompter)
+            if (vm.toolSearch) ToolSearch(vm) { vm.toolSearch = false }
+            if (vm.fullscreen) FullscreenPreview(vm)
+            if (vm.exportSheet) ExportSheet(vm, onExport = ::export)
+            if (vm.editingCover) CoverEditor(vm, onClose = { vm.editingCover = false })
+            vm.busy?.let { Busy(it) }
+            if (exporting) {
+                ExportScreen(vm, onClose = { exporting = false }, onHome = { exporting = false; leave() })
+            }
+            Toast(vm.message, bottom = with(density) { belowPreview.toDp() } + 28.dp) { vm.message = null }
         }
-        PanelHost(vm)
-        if (vm.recording && vm.prompter.isNotBlank()) Teleprompter(vm.prompter)
-        if (vm.toolSearch) ToolSearch(vm) { vm.toolSearch = false }
-        if (vm.fullscreen) FullscreenPreview(vm)
-        if (vm.exportSheet) ExportSheet(vm, onExport = ::export)
-        if (vm.editingCover) CoverEditor(vm, onClose = { vm.editingCover = false })
-        vm.busy?.let { Busy(it) }
-        if (exporting) {
-            ExportScreen(vm, onClose = { exporting = false }, onHome = { exporting = false; leave() })
-        }
-        Toast(vm.message, bottom = with(density) { belowPreview.toDp() } + 28.dp) { vm.message = null }
     }
 }
 
@@ -206,16 +209,18 @@ object EditorMetrics {
 
 @Composable
 private fun TopBar(vm: EditorViewModel, onClose: () -> Unit, onExport: () -> Unit) {
+    val dark = online.aiwolfie.hatcut.ui.LocalDark.current
+    val icon = if (dark) Palette.DockText else Color(0xFF171920)
     Row(
-        Modifier.fillMaxWidth().height(EditorMetrics.TopBarHeight).padding(horizontal = 4.dp),
+        Modifier.fillMaxWidth().background(if (dark) Palette.EditorTop else Color.White).height(EditorMetrics.TopBarHeight).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.padding(start = 6.dp).size(44.dp, 50.dp).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
-            Glyph(LucideIcons.X, Palette.DockText, size = 26.dp, description = "Close")
+            Glyph(LucideIcons.X, icon, size = 26.dp, description = "Close")
         }
         // finding a tool by its name, beside the close button as the reference has it
         Box(Modifier.size(44.dp, 50.dp).clickable { vm.stop(); vm.toolSearch = true }, contentAlignment = Alignment.Center) {
-            Glyph(LucideIcons.Search, Palette.DockText, size = 24.dp, description = "Find a tool")
+            Glyph(LucideIcons.Search, icon, size = 24.dp, description = "Find a tool")
         }
         Spacer(Modifier.weight(1f))
         val t = vm.timeline
@@ -275,11 +280,21 @@ fun Preview(vm: EditorViewModel, modifier: Modifier) {
         val boxH = with(density) { maxHeight.toPx() }
         val aspect = t.width.toFloat() / t.height.toFloat().coerceAtLeast(1f)
         val (shownW, shownH) = if (boxW / boxH > aspect) (boxH * aspect) to boxH else boxW to (boxW / aspect)
-        // the frame the engine draws: the shown size, at most 1080 on its short side
-        val cap = min(1f, 1080f / min(shownW, shownH).coerceAtLeast(1f))
+        val context = LocalContext.current
+        val low = remember {
+            val manager = context.getSystemService(android.app.ActivityManager::class.java)
+            manager.isLowRamDevice || manager.memoryClass <= 192
+        }
+        val budget = remember { online.aiwolfie.hatcut.PreviewBudget(low) }
+        var adaptive by remember { mutableStateOf(budget.pixels) }
+        val limit = if (vm.playing) adaptive else if (low) 720 else 1080
+        val cap = minOf(1f, limit / min(shownW, shownH).coerceAtLeast(1f),
+            limit * 2f / maxOf(shownW, shownH).coerceAtLeast(1f))
         val frameW = ((shownW * cap).roundToInt() / 2 * 2).coerceAtLeast(2)
         val frameH = ((shownH * cap).roundToInt() / 2 * 2).coerceAtLeast(2)
-        val image = rememberFrames(vm, frameW, frameH)
+        val image = rememberFrames(vm, frameW, frameH) { frames, skipped ->
+            adaptive = budget.sample(frames, skipped)
+        }
         Box(
             Modifier
                 .size(with(density) { shownW.toDp() }, with(density) { shownH.toDp() })
@@ -340,6 +355,7 @@ private class ScrubMeter {
 private class FrameBuffers {
     private val bitmaps = arrayOfNulls<Bitmap>(3)
     private var next = 0
+    fun clear() = bitmaps.fill(null)
     fun take(): Bitmap? = bitmaps[next]
     fun put(b: Bitmap) {
         bitmaps[next] = b
@@ -348,13 +364,29 @@ private class FrameBuffers {
 }
 
 @Composable
-private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int): ImageBitmap? {
+private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int, sample: (Int, Long) -> Unit): ImageBitmap? {
     var image by remember { mutableStateOf<ImageBitmap?>(null) }
-    val buffers = remember { FrameBuffers() }
+    val buffers = remember(width, height) { FrameBuffers() }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    var visible by remember { mutableStateOf(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) }
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_START) visible = true
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) visible = false
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer); vm.lastFrame = null }
+    }
     val meter = remember { ScrubMeter() }
     val session = vm.session
     val revision = vm.timeline?.revision
-    LaunchedEffect(session, revision, width, height, vm.playing) {
+    LaunchedEffect(session, revision, width, height, vm.playing, visible) {
+        if (!visible) {
+            image = null
+            vm.lastFrame = null
+            buffers.clear()
+            return@LaunchedEffect
+        }
         val s = session ?: return@LaunchedEffect
         if (vm.playing) {
             // which frame of the timeline an instant falls in, and the instant a frame is made for: a quarter of the way
@@ -394,6 +426,7 @@ private fun rememberFrames(vm: EditorViewModel, width: Int, height: Int): ImageB
                     val now = System.nanoTime()
                     if (now - since >= 2_000_000_000L) {
                         android.util.Log.d("HatCut", "preview %.1f fps at %dx%d, %d frames skipped".format(frames * 1e9 / (now - since), width, height, skipped))
+                        sample(frames, skipped)
                         frames = 0
                         skipped = 0
                         since = now

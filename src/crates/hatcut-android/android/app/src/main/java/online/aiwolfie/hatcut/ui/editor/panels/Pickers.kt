@@ -1104,8 +1104,9 @@ private fun PreviewPicture(b: android.graphics.Bitmap?, id: String) {
 }
 
 /** Picker tiles, kept while the panel is reopened: up to 32 MB of them. */
-private object TileCache {
-    private val cache = object : android.util.LruCache<String, android.graphics.Bitmap>(32 shl 20) {
+internal object TileCache {
+    fun clear() = cache.evictAll()
+    private val cache = object : android.util.LruCache<String, android.graphics.Bitmap>(online.aiwolfie.hatcut.cacheBudget(20, 24)) {
         override fun sizeOf(key: String, value: android.graphics.Bitmap) = value.allocationByteCount
     }
     fun get(key: String): android.graphics.Bitmap? = cache.get(key)

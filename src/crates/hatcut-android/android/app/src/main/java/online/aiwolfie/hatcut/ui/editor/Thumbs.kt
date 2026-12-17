@@ -20,10 +20,17 @@ import kotlinx.coroutines.launch
 object Thumbs {
     val version = mutableIntStateOf(0)
     private val scope = CoroutineScope(SupervisorJob() + Threads.thumbnails)
-    private val strips = object : LruCache<String, Bitmap>(64 * 1024 * 1024) {
+    private val strips = object : LruCache<String, Bitmap>(online.aiwolfie.hatcut.cacheBudget(10, 48)) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
-    private val waves = LruCache<String, FloatArray>(256)
+    private val waves = object : LruCache<String, FloatArray>(online.aiwolfie.hatcut.cacheBudget(40, 8)) {
+        override fun sizeOf(key: String, value: FloatArray) = value.size * 4 + 64
+    }
+
+    fun clear() {
+        strips.evictAll()
+        waves.evictAll()
+    }
     private val pending = ConcurrentHashMap.newKeySet<String>()
 
     /** A strip of [count] frames of [path] between two source times, [height] pixels tall. */

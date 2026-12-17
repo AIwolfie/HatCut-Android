@@ -35,10 +35,25 @@ class HatCutApplication : Application() {
     @Volatile
     private var engineLoaded = false
 
+    override fun onCreate() {
+        super.onCreate()
+        CrashReports.install(this)
+    }
+
+    private fun releaseCaches() {
+        online.aiwolfie.hatcut.ui.editor.Thumbs.clear()
+        online.aiwolfie.hatcut.ui.editor.panels.TileCache.clear()
+        if (engineLoaded) scope.launch { runCatching { trimMemory() } }
+    }
+
+    @Deprecated("Android 14 and earlier")
+    override fun onLowMemory() {
+        super.onLowMemory()
+        releaseCaches()
+    }
+
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN && engineLoaded) {
-            scope.launch { runCatching { trimMemory() } }
-        }
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) releaseCaches()
     }
 }
