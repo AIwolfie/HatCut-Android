@@ -1,15 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- HatCut's icon: a camera (after Google's Material icons, Apache-2.0), its body hollow. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:fillColor="#FFFFFFFF"
+        android:fillColor="#FF579BFF"
         android:fillType="evenOdd"
-        android:pathData="M37,37.25 H63 A4,4 0 0,1 67,41.25 V66.75 A4,4 0 0,1 63,70.75 H37 A4,4 0 0,1 33,66.75 V41.25 A4,4 0 0,1 37,37.25 Z M38.5,41.75 H61.5 A1,1 0 0,1 62.5,42.75 V65.25 A1,1 0 0,1 61.5,66.25 H38.5 A1,1 0 0,1 37.5,65.25 V42.75 A1,1 0 0,1 38.5,41.75 Z" />
+        android:pathData="M35,36 H59 Q66,36 66,43 V46 L76,40 Q80,38 80,43 V65 Q80,70 76,68 L66,62 V65 Q66,72 59,72 H35 Q28,72 28,65 V43 Q28,36 35,36 Z M35,41 Q33,41 33,43 V65 Q33,67 35,67 H59 Q61,67 61,65 V43 Q61,41 59,41 Z M66,52 L75,46.6 V61.4 L66,56 Z" />
     <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M66.5,50.25 L75,42.25 L75,65.75 L66.5,57.75 Z" />
+        android:fillColor="#FF76DDFF"
+        android:pathData="M43,47 L54,54 L43,61 Z" />
 </vector>

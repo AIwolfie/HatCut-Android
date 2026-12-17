@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/hatcut-512.png" alt="HatCut app icon" width="132" />
+<img src="docs/images/hatcut.svg" alt="HatCut blue camera and play icon" width="132" />
 
 # HatCut
 
@@ -69,7 +69,8 @@
 - Timeline: trim, move, split, delete, duplicate, replace
 - Multi-select, undo & redo, pinch-to-zoom
 - Speed curves, freeze frame, reverse, volume & fades
-- Crop, straighten, mask, chroma key, keyframes
+- Crop, straighten, chroma key and keyframes
+- Preset and custom four-point masks with feathering and inversion
 - Overlays, layers, blend modes, opacity & animations
 - AutoCut, auto reframe, collage and cover maker
 
@@ -138,6 +139,22 @@
 ---
 
 ## 📸 Screenshots
+
+### Custom masking
+
+Select a clip and open **Edit → Mask → Custom**. Scroll the bottom toolbar to find **Mask**. Drag any corner (A–D) to reshape the visible area. Drag inside the outline to move it, or use two fingers to resize and rotate it. Tap **Adjust → Feather** to soften the edges, or **Invert** to keep the area outside the outline.
+
+<div align="center">
+<table>
+<tr>
+<td align="center"><img src="docs/images/mask-picker.png" alt="Custom beside None in the Mask panel" width="230" /><br><sub><b>Choose Custom</b></sub></td>
+<td align="center"><img src="docs/images/mask-custom.png" alt="Four draggable corners outlining a custom mask on a color-bar clip" width="230" /><br><sub><b>Drag the corners</b></sub></td>
+<td align="center"><img src="docs/images/mask-inverted.png" alt="Inverted mask showing only the color bars outside the outline" width="230" /><br><sub><b>Invert the mask</b></sub></td>
+</tr>
+</table>
+</div>
+
+### Editor and tools
 
 <div align="center">
 

@@ -20,7 +20,32 @@ input = [0.18, 0.18, 0.18, 1]
 expect = [0.180054, 0.180054, 0.180054, 1]
 
 [[probe]]
-name = "maximum, a star from the far corner, feathered and inverted"
+name = "a star from the far corner, feathered and inverted"
 at = "max"
+params = { shape = 5 }
 input = [0.18, 0.18, 0.18, 1]
 expect = [0.180054, 0.180054, 0.180054, 0.323486]
+
+[[probe]]
+name = "maximum, coincident custom points far outside, inverted"
+at = "max"
+input = [0.18, 0.18, 0.18, 1]
+expect = [0.180054, 0.180054, 0.180054, 1]
+
+[[probe]]
+name = "custom square keeps the centre"
+params = { shape = 6 }
+input = [0.18, 0.18, 0.18, 1]
+expect = [0.180054, 0.180054, 0.180054, 1]
+
+[[probe]]
+name = "dragging C inward past the centre cuts it away"
+params = { shape = 6, cx = -0.6, cy = -0.6 }
+input = [0.18, 0.18, 0.18, 1]
+expect = [0.180054, 0.180054, 0.180054, 0]
+
+[[probe]]
+name = "inverting the concave custom mask restores the centre"
+params = { shape = 6, cx = -0.6, cy = -0.6, invert = 1 }
+input = [0.18, 0.18, 0.18, 1]
+expect = [0.180054, 0.180054, 0.180054, 1]

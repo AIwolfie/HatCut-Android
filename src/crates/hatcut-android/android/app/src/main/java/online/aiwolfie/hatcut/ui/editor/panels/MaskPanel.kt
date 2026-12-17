@@ -49,7 +49,9 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,6 +76,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private const val MASK = "concat.mask"
+private const val CUSTOM = 6
+private val corners = mapOf(
+    "a" to Offset(-1f, -1f),
+    "b" to Offset(1f, -1f),
+    "c" to Offset(1f, 1f),
+    "d" to Offset(-1f, 1f),
+)
 
 /** How far the feather handle travels from no softening to the most. */
 private val FEATHER_REACH = 110.dp
@@ -142,11 +151,15 @@ private fun pictureAspect(vm: EditorViewModel): Double {
 }
 
 /** A new mask, or one put back where it started: in the middle, round, sharp-edged. */
-private fun JSONObject.centred(aspect: Double) {
+private fun JSONObject.centred(aspect: Double, custom: Boolean = false) {
     put("x", 50)
     put("y", 50)
     put("width", 50)
-    put("height", (50 * aspect).coerceIn(1.0, 200.0))
+    put("height", if (custom) 50.0 else (50 * aspect).coerceIn(1.0, 200.0))
+    if (custom) corners.forEach { (key, point) ->
+        put("${key}x", point.x.toDouble())
+        put("${key}y", point.y.toDouble())
+    }
     put("rotation", 0)
     put("feather", 0)
     put("round", 0)
@@ -169,7 +182,8 @@ fun MaskPanel(vm: EditorViewModel) {
     }
     val inverted = (params?.optDouble("invert", 0.0) ?: 0.0) > 0.5
     fun pick(id: Int) = setMask(vm, clip.id, null) {
-        if (!has("x")) centred(pictureAspect(vm))
+        if (id == CUSTOM && !has("ax")) centred(pictureAspect(vm), custom = true)
+        else if (!has("x")) centred(pictureAspect(vm))
         put("shape", id)
     }
     PanelFrame("Mask", vm, height = 168.dp, left = {
@@ -193,6 +207,18 @@ fun MaskPanel(vm: EditorViewModel) {
         ) {
             MaskTile("None", shape < 0, adjust = false, onClick = { setMask(vm, clip.id, null, null) }) {
                 Glyph(LucideIcons.Ban, Palette.DockText, size = 24.dp)
+            }
+            MaskTile("Custom", shape == CUSTOM, adjust = shape == CUSTOM, onClick = {
+                if (shape == CUSTOM) adjusting = true else pick(CUSTOM)
+            }) {
+                Canvas(Modifier.size(30.dp)) {
+                    val points = listOf(Offset(.18f, .28f), Offset(.85f, .12f), Offset(.72f, .73f), Offset(.24f, .88f))
+                        .map { it * size.width }
+                    points.forEachIndexed { i, point ->
+                        drawLine(Color.White, point, points[(i + 1) % 4], 1.5.dp.toPx())
+                        drawCircle(Color.White, 2.5.dp.toPx(), point)
+                    }
+                }
             }
             SHAPES.forEach { s ->
                 val chosen = shape == s.id
@@ -391,7 +417,7 @@ private fun MaskAdjust(vm: EditorViewModel, clipId: String, shape: Int, params: 
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
-                Modifier.clickable { setMask(vm, clipId, null) { centred(pictureAspect(vm)) } }.padding(horizontal = 14.dp, vertical = 10.dp),
+                Modifier.clickable { setMask(vm, clipId, null) { centred(pictureAspect(vm), shape == CUSTOM) } }.padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Glyph(LucideIcons.RotateCcw, Palette.DockText, size = 18.dp)
@@ -544,6 +570,14 @@ private class Handle(val kind: String, val at: Offset)
 
 private fun handles(place: MaskPlace, gap: Float, featherReach: Float, roundReach: Float): List<Handle> = buildList {
     val s = place.shape
+    if (s == CUSTOM) {
+        corners.forEach { (key, point) ->
+            val x = place.p.optDouble("${key}x", point.x.toDouble()).toFloat()
+            val y = place.p.optDouble("${key}y", point.y.toDouble()).toFloat()
+            add(Handle(key, Offset(x * place.hw, y * place.hh)))
+        }
+        return@buildList
+    }
     if (s in 1..5) add(Handle("height", Offset(0f, -(place.top + gap))))
     if (s in 2..5) add(Handle("width", Offset(place.right + gap, 0f)))
     add(Handle("feather", Offset(0f, place.bottom + gap + place.feather / 100 * featherReach)))
@@ -582,7 +616,9 @@ fun MaskSurface(vm: EditorViewModel, modifier: Modifier) {
     }
     SideEffect { box?.let { MaskView.box = it } }
     val saved = remember(clip.json) { maskParams(vm, clip.id) }
-    var live by remember { mutableStateOf<JSONObject?>(null) }
+    var live by remember(clip.id) { mutableStateOf<JSONObject?>(null) }
+    var activeCorner by remember(clip.id) { mutableStateOf<String?>(null) }
+    val measurer = rememberTextMeasurer()
     val latestBox by rememberUpdatedState(box)
     val latestParams by rememberUpdatedState(saved)
     val upDown = rememberVectorPainter(LucideIcons.MoveVertical)
@@ -600,17 +636,19 @@ fun MaskSurface(vm: EditorViewModel, modifier: Modifier) {
                 val w = size.width.toFloat()
                 val h = size.height.toFloat()
                 val first = MaskPlace(b, w, h, start)
-                val grab = handles(first, gap, featherReach, roundReach)
+                val handle = handles(first, gap, featherReach, roundReach)
                     .map { it to (first.screen(it.at) - down.position).getDistance() }
                     .filter { it.second < 30.dp.toPx() }
-                    .minByOrNull { it.second }?.first?.kind
+                    .minByOrNull { it.second }?.first
+                val grab = handle?.kind
                 down.consume()
+                activeCorner = grab?.takeIf { it in corners }
                 val current = JSONObject(start.toString())
                 while (true) {
                     val e = awaitPointerEvent()
                     if (e.changes.none { it.pressed }) break
                     val place = MaskPlace(b, w, h, current)
-                    if (grab == null) {
+                    if (handle == null) {
                         val pan = rot(e.calculatePan(), -place.turn)
                         current.put("x", (current.optDouble("x", 50.0) + pan.x / place.bw * 100).coerceIn(0.0, 100.0))
                         current.put("y", (current.optDouble("y", 50.0) + pan.y / place.bh * 100).coerceIn(0.0, 100.0))
@@ -637,7 +675,13 @@ fun MaskSurface(vm: EditorViewModel, modifier: Modifier) {
                                 current.put(key, (want / whole * 200).toDouble().coerceIn(1.0, 200.0))
                             }
                         }
-                        when (grab) {
+                        when (handle.kind) {
+                            in corners -> {
+                                // Keep the initial touch offset so the vertex never jumps to the finger.
+                                val local = handle.at + (q - first.local(down.position))
+                                current.put("${handle.kind}x", (local.x / first.hw).coerceIn(-4f, 4f).toDouble())
+                                current.put("${handle.kind}y", (local.y / first.hh).coerceIn(-4f, 4f).toDouble())
+                            }
                             "height" -> stretch("height", place.top, -q.y - gap, place.bh)
                             "width" -> stretch("width", place.right, q.x - gap, place.bw)
                             "feather" -> current.put("feather", ((q.y - place.bottom - gap) / featherReach * 100).toDouble().coerceIn(0.0, 100.0))
@@ -653,6 +697,7 @@ fun MaskSurface(vm: EditorViewModel, modifier: Modifier) {
                     e.changes.forEach { it.consume() }
                 }
                 live = null
+                activeCorner = null
                 vm.endGesture()
             }
         },
@@ -661,6 +706,26 @@ fun MaskSurface(vm: EditorViewModel, modifier: Modifier) {
         val params = live ?: saved ?: return@Canvas
         val place = MaskPlace(b, size.width, size.height, params)
         val stroke = 1.5.dp.toPx()
+        if (place.shape == CUSTOM) {
+            val vertices = handles(place, 0f, 0f, 0f).map { place.screen(it.at) }
+            vertices.forEachIndexed { i, point ->
+                drawLine(Outline, point, vertices[(i + 1) % vertices.size], stroke)
+            }
+            vertices.forEachIndexed { i, point ->
+                val key = corners.keys.elementAt(i)
+                val active = key == activeCorner
+                val radius = if (active) 9.dp.toPx() else 6.dp.toPx()
+                drawCircle(Color.Black.copy(alpha = .6f), radius + stroke, point)
+                drawCircle(Color.White, radius, point)
+                if (active) drawCircle(Outline, radius - stroke, point)
+                val label = measurer.measure(key.uppercase(), Type.Tiny.copy(color = Color.White, fontWeight = FontWeight.Bold))
+                val dy = 18.dp.toPx() * (if (point.y < size.height / 2) -1f else 1f)
+                val centre = point + Offset(0f, dy)
+                drawCircle(Color.Black.copy(alpha = .65f), 9.dp.toPx(), centre)
+                drawText(label, topLeft = centre - Offset(label.size.width / 2f, label.size.height / 2f))
+            }
+            return@Canvas
+        }
         clipRect {
             val pts = outline(place.shape, place.hw, place.hh, place.round, hypot(size.width, size.height), 1f)
             when (place.shape) {

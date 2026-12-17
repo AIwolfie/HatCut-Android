@@ -8,6 +8,14 @@ struct Params {
     feather: f32,
     round: f32,
     invert: f32,
+    ax: f32,
+    ay: f32,
+    bx: f32,
+    by: f32,
+    cx: f32,
+    cy: f32,
+    dx: f32,
+    dy: f32,
 }
 
 // The mask's shapes as signed distances - below zero inside - in units of
@@ -43,6 +51,34 @@ fn mask_star(q: vec2<f32>, r: f32, rf: f32) -> f32 {
     return length(p - ba * h) * sign(p.y * ba.x - p.x * ba.y);
 }
 
+// Even-odd fill handles concave and crossed edges. A collapsed edge
+// contributes its endpoint distance and never toggles the fill.
+fn mask_custom(q: vec2<f32>, half_size: vec2<f32>) -> f32 {
+    let points = array<vec2<f32>, 4>(
+        vec2<f32>(params.ax, params.ay) * half_size,
+        vec2<f32>(params.bx, params.by) * half_size,
+        vec2<f32>(params.cx, params.cy) * half_size,
+        vec2<f32>(params.dx, params.dy) * half_size,
+    );
+    var distance2 = mask_dot2(q - points[3]);
+    var inside = false;
+    var start = points[3];
+    for (var i = 0; i < 4; i++) {
+        let end = points[i];
+        let edge = end - start;
+        let v = q - start;
+        let along = clamp(dot(v, edge) / max(mask_dot2(edge), 1e-12), 0.0, 1.0);
+        distance2 = min(distance2, mask_dot2(v - edge * along));
+        if ((start.y > q.y) != (end.y > q.y)) {
+            if ((edge.x * v.y > edge.y * v.x) == (edge.y > 0.0)) {
+                inside = !inside;
+            }
+        }
+        start = end;
+    }
+    return select(1.0, -1.0, inside) * sqrt(distance2);
+}
+
 fn effect(uv: vec2<f32>) -> vec4<f32> {
     let c = sample(uv);
     let t = texel();
@@ -71,6 +107,8 @@ fn effect(uv: vec2<f32>) -> vec4<f32> {
     } else if (shape == 5) {
         let s = max(hw, hh);
         d = mask_star(vec2<f32>(q.x, -q.y) / s, 1.0, 0.45) * s;
+    } else if (shape == 6) {
+        d = mask_custom(q, vec2<f32>(hw, hh));
     } else {
         // an ellipse in the box
         d = (length(q / vec2<f32>(hw, hh)) - 1.0) * min(hw, hh);
