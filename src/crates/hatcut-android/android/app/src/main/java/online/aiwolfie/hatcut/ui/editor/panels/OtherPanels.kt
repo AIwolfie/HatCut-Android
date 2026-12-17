@@ -683,10 +683,10 @@ fun VoiceoverPanel(vm: EditorViewModel) {
     var choosingVoice by remember { mutableStateOf(false) }
     var writing by remember { mutableStateOf(false) }
     val voices = rememberPackages("audio").filter { it.id !in CLEANER_IDS }
-    var granted by remember {
-        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        vm.message = if (granted) "Tap Record to start your voice-over"
+            else "Microphone access is off. You can still import audio."
     }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
 
     fun stop() {
         val r = recorder ?: return
@@ -705,7 +705,10 @@ fun VoiceoverPanel(vm: EditorViewModel) {
     }
 
     fun start() {
-        if (!granted) { ask.launch(Manifest.permission.RECORD_AUDIO); return }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            ask.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
         val out = Media.uniqueFile(File(vm.path, "media"), "voiceover.m4a")
         val r = (if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()).apply {
             setAudioSource(MediaRecorder.AudioSource.MIC)
@@ -724,7 +727,14 @@ fun VoiceoverPanel(vm: EditorViewModel) {
         vm.start()
     }
 
-    DisposableEffect(Unit) { onDispose { stop() } }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) stop()
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer); stop() }
+    }
 
     PanelFrame("Record", vm, height = if (choosingVoice) 270.dp else 220.dp, titleOnTop = true) {
         if (choosingVoice) {
@@ -760,7 +770,7 @@ fun VoiceoverPanel(vm: EditorViewModel) {
             RecordTool(LucideIcons.AudioWaveform, voice?.name ?: "Voice changer", on = voice != null, modifier = Modifier.weight(1f)) { choosingVoice = !choosingVoice }
         }
         Text(
-            if (recorder != null) "Recording ${clock(vm.playhead - startedAt)} · tap to stop" else "Tap to record",
+            if (recorder != null) "Recording ${clock(vm.playhead - startedAt)} · tap to stop" else "Tap to record a voice-over on this device",
             style = Type.Small.copy(color = Palette.TextSecondary),
             modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 12.dp),
         )

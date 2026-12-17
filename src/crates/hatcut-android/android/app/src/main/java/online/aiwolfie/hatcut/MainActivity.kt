@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_SEND_MULTIPLE ->
                 IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
             else -> emptyList()
-        }
+        }.filter { it.scheme == "content" && it.authority != "$packageName.files" }
     }
 }
 

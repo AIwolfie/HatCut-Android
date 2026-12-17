@@ -19,17 +19,8 @@ object Media {
         val out = uniqueFile(dir, name)
         resolver.openInputStream(uri)?.use { input -> FileOutputStream(out).use { input.copyTo(it, 1 shl 16) } }
             ?: throw IllegalStateException("Could not read the file.")
-        // kept so the picker can mark what is in this project already
-        runCatching { File(projectPath, IMPORTED).appendText(uri.toString() + "\n") }
         return out
     }
-
-    /** The file in a project's folder listing the phone's media brought into it, a URI a line. */
-    const val IMPORTED = "imported.txt"
-
-    /** The media brought into the project at [projectPath], by URI. */
-    fun imported(projectPath: String): Set<String> =
-        runCatching { File(projectPath, IMPORTED).readLines().filter { it.isNotBlank() }.toSet() }.getOrDefault(emptySet())
 
     /** Saves a project's cover picture (a JPEG beside its document). */
     fun saveCover(projectPath: String, bitmap: Bitmap) {

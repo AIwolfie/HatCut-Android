@@ -334,6 +334,7 @@ androidComponents {
         val repoDir = cargoWorkspaceDir.parentFile
         val licences = tasks.register<CopyFiles>("hatcutLicences$name") {
             files.from(
+                File(repoDir, "docs/privacy.html"),
                 File(repoDir, "LICENSE"),
                 File(repoDir, "THIRD_PARTY_NOTICES.md"),
                 File(crateDir, "NOTICE.md"),
@@ -342,6 +343,7 @@ androidComponents {
             )
             targets.set(
                 mapOf(
+                    "privacy.html" to "privacy.html",
                     "LICENSE" to "licences/LICENSE.txt",
                     "THIRD_PARTY_NOTICES.md" to "licences/THIRD_PARTY_NOTICES.md",
                     "NOTICE.md" to "licences/NOTICE.md",

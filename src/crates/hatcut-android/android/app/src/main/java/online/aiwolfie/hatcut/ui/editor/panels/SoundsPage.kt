@@ -1,13 +1,9 @@
 package online.aiwolfie.hatcut.ui.editor.panels
 
-import android.Manifest
-import android.content.ContentUris
 import android.content.Context
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.media.MediaPlayer
 import android.net.Uri
-import android.os.Build
 import android.provider.MediaStore
 import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -58,7 +54,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import online.aiwolfie.hatcut.ui.Glyph
 import online.aiwolfie.hatcut.ui.LucideIcons
 import online.aiwolfie.hatcut.ui.Palette
@@ -96,7 +91,26 @@ private object SoundShelf {
     fun extracted(context: Context) = read(context, "extracted")
     fun favourites(context: Context) = read(context, "favourites")
 
-    fun addExtracted(context: Context, s: Sound) = write(context, "extracted", listOf(s) + extracted(context).filter { it.uri != s.uri })
+    fun selected(context: Context) = read(context, "selected")
+
+    fun rememberSound(context: Context, uri: Uri, video: Boolean) {
+        // Providers may grant temporary access only. Import still works for this session.
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }.getOrElse { return }
+        val key = if (video) "extracted" else "selected"
+        val sound = describeVideo(context, uri)
+        write(context, key, listOf(sound) + read(context, key).filter { it.uri != uri })
+    }
+
+    fun clear(context: Context) {
+        (selected(context) + extracted(context) + favourites(context)).map { it.uri }.distinct().forEach { uri ->
+            runCatching {
+                context.contentResolver.releasePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().clear().apply()
+    }
 
     fun toggleFavourite(context: Context, s: Sound) {
         val now = favourites(context)
@@ -104,45 +118,13 @@ private object SoundShelf {
     }
 }
 
-private fun audioPermission() = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
-
-/** The phone's music and sounds, newest first. */
-private fun deviceSounds(context: Context): List<Sound> {
-    val out = ArrayList<Sound>()
-    val projection = arrayOf(
-        MediaStore.Audio.Media._ID,
-        MediaStore.Audio.Media.TITLE,
-        MediaStore.Audio.Media.ARTIST,
-        MediaStore.Audio.Media.DURATION,
-    )
-    context.contentResolver.query(
-        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-        projection,
-        "${MediaStore.Audio.Media.DURATION} > 0",
-        null,
-        "${MediaStore.Audio.Media.DATE_ADDED} DESC",
-    )?.use { c ->
-        val id = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-        val title = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-        val artist = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-        val duration = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
-        while (c.moveToNext()) {
-            out.add(
-                Sound(
-                    ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, c.getLong(id)),
-                    c.getString(title) ?: "",
-                    c.getLong(duration),
-                    c.getString(artist)?.takeIf { it != MediaStore.UNKNOWN_STRING } ?: "",
-                ),
-            )
-        }
-    }
-    return out
+/** Forget only the grants used by saved sounds. Project media has already been copied. */
+internal fun forgetSounds(context: Context) {
+    SoundShelf.clear(context)
 }
 
-/** A video's name and length, for the sound taken from it. */
 private fun describeVideo(context: Context, uri: Uri): Sound {
-    var title = "Extracted audio"
+    var title = "Selected audio"
     var duration = 0L
     runCatching {
         context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DURATION), null, null, null)?.use { c ->
@@ -172,8 +154,6 @@ fun SoundsPage(vm: EditorViewModel) {
     var device by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var shelf by remember { mutableIntStateOf(0) }
-    var allowed by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, audioPermission()) == PackageManager.PERMISSION_GRANTED) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
     // opened by Replace, the sound chosen takes the clip's place; else it goes in at the playhead
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { vm.replacingSound = null } }
     fun take(uri: android.net.Uri) {
@@ -183,13 +163,12 @@ fun SoundsPage(vm: EditorViewModel) {
     }
     val fromFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
+            SoundShelf.rememberSound(context, uri, video = false)
             take(uri)
             vm.panel = null
         }
     }
-    val music by produceState<List<Sound>?>(null, allowed, device) {
-        value = if (allowed && device) withContext(Dispatchers.IO) { runCatching { deviceSounds(context) }.getOrDefault(emptyList()) } else null
-    }
+    val music = remember(shelf) { SoundShelf.selected(context) }
     val extracted = remember(shelf) { SoundShelf.extracted(context) }
     val favourites = remember(shelf) { SoundShelf.favourites(context) }
     var playing by remember { mutableStateOf<Uri?>(null) }
@@ -308,7 +287,7 @@ fun SoundsPage(vm: EditorViewModel) {
                             Spacer(Modifier.width(36.dp))
                             ShelfTile("Device", LucideIcons.Folder, device, Modifier.weight(1f)) {
                                 device = true
-                                if (!allowed) ask.launch(audioPermission())
+                                if (music.isEmpty()) fromFiles.launch(arrayOf("audio/*"))
                             }
                         }
                         Spacer(Modifier.height(18.dp))
@@ -318,7 +297,7 @@ fun SoundsPage(vm: EditorViewModel) {
                                     .clickable {
                                         MediaPick.open(MediaKinds.VIDEO, multiple = false) { uris ->
                                             val uri = uris.first()
-                                            SoundShelf.addExtracted(context, describeVideo(context, uri))
+                                            SoundShelf.rememberSound(context, uri, video = true)
                                             shelf++
                                             take(uri)
                                             vm.panel = null
@@ -327,26 +306,23 @@ fun SoundsPage(vm: EditorViewModel) {
                                 contentAlignment = Alignment.Center,
                             ) { Text("Extract audio from video", style = Type.Body.copy(color = Palette.Accent, fontSize = 15.sp)) }
                             Spacer(Modifier.height(8.dp))
-                        } else if (!allowed) {
-                            Text("Allow access to the music on this phone to list it here.", style = Type.Small.copy(color = Palette.TextSecondary))
+                        } else {
+                            Text("Only audio you choose is listed here.", style = Type.Small.copy(color = Palette.TextSecondary))
                             Spacer(Modifier.height(10.dp))
                             Text(
-                                "Choose a file instead",
+                                "Choose audio file",
                                 style = Type.Body.copy(color = Palette.Accent),
                                 modifier = Modifier.clickable { fromFiles.launch(arrayOf("audio/*")) }.padding(vertical = 6.dp),
                             )
                         }
                     }
                 }
-                val list = (if (device) music.orEmpty() else extracted).matching()
+                val list = (if (device) music else extracted).matching()
                 items(list, key = { "${device}|${it.uri}" }) { s ->
                     SoundRow(s, playing == s.uri, favourites.any { it.uri == s.uri }, heard, ::seek, onPlay = { play(s) }, onUse = { use(s) }, onKeep = {
                         SoundShelf.toggleFavourite(context, s)
                         shelf++
                     })
-                }
-                if (device && allowed && music != null && music.orEmpty().isEmpty()) {
-                    item { Text("No music on this phone", style = Type.Small.copy(color = Palette.TextSecondary), modifier = Modifier.padding(20.dp)) }
                 }
             } else {
                 val list = favourites.matching()

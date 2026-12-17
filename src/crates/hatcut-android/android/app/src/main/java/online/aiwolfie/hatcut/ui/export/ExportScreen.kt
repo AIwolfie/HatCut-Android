@@ -101,7 +101,9 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
     // the notification an export in the background shows its progress in; asked for once
     val notify = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
-    ) {}
+    ) { granted ->
+        if (!granted) android.widget.Toast.makeText(context, "Export continues without notifications", android.widget.Toast.LENGTH_SHORT).show()
+    }
 
     var cancelling by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -145,10 +147,14 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
                     "${format(available)} available. Free space or lower the export settings.")
                 return@LaunchedEffect
             }
-            if (!photo && android.os.Build.VERSION.SDK_INT >= 33 && attempt == 0 &&
+            val prompts = context.getSharedPreferences("permission_prompts", Context.MODE_PRIVATE)
+            if (!photo && android.os.Build.VERSION.SDK_INT >= 33 && !prompts.getBoolean("notifications", false) &&
                 androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
                 android.content.pm.PackageManager.PERMISSION_GRANTED
-            ) runCatching { notify.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
+            ) runCatching {
+                notify.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                prompts.edit().putBoolean("notifications", true).apply()
+            }
 
             val at = if (photo) vm.playhead.coerceIn(0, (t.durationUs - 1).coerceAtLeast(0)) else 0L
             val picture = withContext(Threads.preview) {

@@ -227,6 +227,7 @@ fun HomeScreen(
     var renaming by remember { mutableStateOf<ProjectSummary?>(null) }
     var deleting by remember { mutableStateOf<ProjectSummary?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    var privacy by remember { mutableStateOf(false) }
     var licences by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
     /** 0 Edit, 1 Projects, 2 Me. */
@@ -361,16 +362,12 @@ fun HomeScreen(
                             tool = "photo"
                             online.aiwolfie.hatcut.ui.common.MediaPick.open(
                                 online.aiwolfie.hatcut.ui.common.MediaKinds.IMAGE,
-                                multiple = false,
+                                multiple = true,
+                                limit = 9,
                                 onCancel = { tool = null },
-                                // the picker's second tab, as the reference's photo editor has it
-                                onCollage = { uris ->
-                                    tool = null
-                                    startProject(uris, "collage")
-                                },
                             ) { uris ->
                                 tool = null
-                                startProject(uris, "photo")
+                                startProject(uris, if (uris.size > 1) "collage" else "photo")
                             }
                         },
                         onShortcut = {
@@ -399,7 +396,7 @@ fun HomeScreen(
                         onShowTrash = { showingTrash = it; managing = null },
                         onTrashMenu = { trashMenu = it },
                     )
-                    else -> MeTab(onLicences = { licences = true }, onAbout = { about = true }, onCleared = { message = it })
+                    else -> SettingsTab(onPrivacy = { privacy = true }, onLicences = { licences = true }, onAbout = { about = true }, onCleared = { message = it })
                 }
             }
             val picked = managing
@@ -432,7 +429,7 @@ fun HomeScreen(
                     "lighting" -> online.aiwolfie.hatcut.ui.common.MediaKinds.IMAGE
                     else -> online.aiwolfie.hatcut.ui.common.MediaKinds.VIDEO
                 }
-                online.aiwolfie.hatcut.ui.common.MediaPick.open(kinds, multiple = id == "collage", onCancel = {}) { uris ->
+                online.aiwolfie.hatcut.ui.common.MediaPick.open(kinds, multiple = id == "collage", limit = 9) { uris ->
                     startProject(uris.take(9), id)
                 }
             }
@@ -536,6 +533,7 @@ fun HomeScreen(
             }
         }
         if (about) AboutScreen(onBack = { about = false })
+        if (privacy) PrivacyScreen { privacy = false }
         if (licences) LicencesScreen(onBack = { licences = false })
         Toast(message) { message = null }
     }
@@ -1041,7 +1039,7 @@ private fun BottomBar(tab: Int, latest: ProjectSummary?, onTab: (Int) -> Unit) {
 
 /** The app's settings: one tall row a setting, its value or a chevron at the right. */
 @Composable
-private fun MeTab(onLicences: () -> Unit, onAbout: () -> Unit, onCleared: (String) -> Unit) {
+private fun SettingsTab(onPrivacy: () -> Unit, onLicences: () -> Unit, onAbout: () -> Unit, onCleared: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val version = remember { appVersion(context) }
@@ -1050,6 +1048,7 @@ private fun MeTab(onLicences: () -> Unit, onAbout: () -> Unit, onCleared: (Strin
     var fps by remember { mutableIntStateOf(prefs.fps) }
     var awake by remember { mutableStateOf(prefs.keepAwake) }
     var storage by remember { mutableStateOf<StorageReport?>(null) }
+    var forgetting by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { storage = withContext(kotlinx.coroutines.Dispatchers.IO) { storageReport(context) } }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -1076,11 +1075,35 @@ private fun MeTab(onLicences: () -> Unit, onAbout: () -> Unit, onCleared: (Strin
             SettingRow("Trash", storage?.trash?.let(::size) ?: "…", null)
             SettingRow("Clear preview cache", storage?.cache?.let(::size) ?: "…",
                 if ((storage?.cache ?: 0L) > 0L) ({ clearing = true }) else null)
+            SectionLabel("Privacy")
+            SettingRow("Privacy Policy", null, onPrivacy)
+            SettingRow("App permissions", null) {
+                context.startActivity(android.content.Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.fromParts("package", context.packageName, null),
+                ))
+            }
+            SettingRow("Forget saved sounds", null) { forgetting = true }
             SectionLabel("HatCut")
             SettingRow("Autosave and recovery", "Always on", null)
             SettingRow("Licences", null, onLicences)
             SettingRow("About HatCut", null, onAbout)
             SettingRow("Version", version, null)
+        }
+    }
+    if (forgetting) {
+        HomeConfirm(
+            text = "Forget selected sounds, extracted audio references and favourites? Your projects and original files will stay intact.",
+            confirm = "Forget",
+            onDismiss = { forgetting = false },
+        ) {
+            forgetting = false
+            scope.launch {
+                withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    online.aiwolfie.hatcut.ui.editor.panels.forgetSounds(context)
+                }
+                onCleared("Saved sounds cleared")
+            }
         }
     }
     if (clearing) {
@@ -1134,6 +1157,31 @@ private fun Page(title: String, onBack: () -> Unit, content: @Composable () -> U
             }
         }
         content()
+    }
+}
+
+/** Render the bundled web policy offline with native text, without a browser or scripts. */
+@Composable
+private fun PrivacyScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val body = remember {
+        context.assets.open("privacy.html").bufferedReader().use { it.readText() }
+            .substringAfter("<body>").substringBefore("</body>")
+    }
+    Page("Privacy Policy", onBack) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp)) {
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                Column {
+                    Regex("<(h1|h2|p)>(.*?)</[a-z0-9]+>").findAll(body).forEach { match ->
+                        val heading = match.groupValues[1] != "p"
+                        val text = android.text.Html.fromHtml(match.groupValues[2], android.text.Html.FROM_HTML_MODE_LEGACY)
+                        Text(text.toString(), style = if (heading) ink(19f, FontWeight.Bold) else ink(16f).copy(lineHeight = 24.sp),
+                            modifier = Modifier.padding(bottom = 14.dp))
+                    }
+                }
+            }
+            AboutLink(EMAIL, "mailto:$EMAIL")
+        }
     }
 }
 

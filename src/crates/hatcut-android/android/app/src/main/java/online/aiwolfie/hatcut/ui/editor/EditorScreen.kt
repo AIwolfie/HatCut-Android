@@ -94,11 +94,6 @@ fun EditorScreen(path: String, incoming: List<Uri>, then: String? = null, close:
     val scope = rememberCoroutineScope()
     var exporting by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.open(incoming, then) }
-    // the picker marks what this project holds already
-    androidx.compose.runtime.DisposableEffect(path) {
-        online.aiwolfie.hatcut.ui.common.MediaPick.project = path
-        onDispose { online.aiwolfie.hatcut.ui.common.MediaPick.project = null }
-    }
     // a project gets its cover as soon as it has a picture, in case the app is not left cleanly
     val hasMedia = (vm.timeline?.durationUs ?: 0L) > 0L
     LaunchedEffect(hasMedia) {
