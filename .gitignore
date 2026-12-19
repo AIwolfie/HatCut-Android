@@ -10,3 +10,7 @@ local.properties
 .gradle/
 .kotlin/
 build/
+.firebase/
+firebase-debug*.log
+firestore-debug*.log
+firebase-site/privacy.html

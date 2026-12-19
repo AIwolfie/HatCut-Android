@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Open a HatCut template</title>
+<style>
+body{background:#10141e;color:#ecf4ff;font:17px/1.55 system-ui;margin:0}main{max-width:28rem;margin:10vh auto;padding:2rem}
+strong,a{color:#81deff}h1{line-height:1.12}code{display:block;background:#222c40;padding:1rem;border-radius:.75rem;overflow-wrap:anywhere}
+#open{background:#76ddff;color:#10141e;padding:.8rem 1.3rem;border-radius:2rem;font-weight:650;text-decoration:none}
+</style>
+</head>
+<body><main><strong>HatCut</strong><h1>Use this template</h1>
+<p id="description">Sign in to HatCut on Android and choose your own photos, videos and audio.</p>
+<section hidden id="valid"><p style="margin:2rem 0"><a id="open">Open in HatCut</a></p>
+<p>If the app doesn’t open, paste this code into Templates → Link.</p><code id="code"></code></section>
+<p><a href="/privacy.html">Privacy policy</a></p></main>
+<script>
+const match = location.pathname.match(/^\/t\/([a-zA-Z0-9]{20})$/)
+if (match) {
+  document.getElementById('open').href = 'hatcut://template/' + match[1]
+  document.getElementById('code').textContent = match[1]
+  document.getElementById('valid').hidden = false
+} else document.getElementById('description').textContent = 'Check your template link and try again.'
+</script></body></html>

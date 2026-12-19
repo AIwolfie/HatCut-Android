@@ -39,6 +39,15 @@ class MainActivity : ComponentActivity() {
     /** Files shared to the app while it runs, for the home screen to turn into a project. */
     private val shared = mutableStateOf<List<Uri>>(emptyList())
 
+    private val incomingCode = mutableStateOf<String?>(null)
+
+    private fun templateLink(intent: Intent?) {
+        val uri = intent?.data ?: return
+        if (intent.action == Intent.ACTION_VIEW && uri.scheme == "hatcut" && uri.host == "template") {
+            incomingCode.value = uri.pathSegments.singleOrNull()?.takeIf { it.matches(Regex("[A-Za-z0-9]{20}")) }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.BLACK),
@@ -46,6 +55,7 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         shared.value = sharedUris(intent)
+        if (savedInstanceState == null) templateLink(intent)
         val app = application as HatCutApplication
         setContent {
             HatCutTheme {
@@ -54,7 +64,18 @@ class MainActivity : ComponentActivity() {
                 when (val r = ready) {
                     null -> Loading()
                     else -> r.fold(
-                        onSuccess = { App(shared.value) { shared.value = emptyList() } },
+                        onSuccess = {
+                            AccountGate {
+                                val hub = LocalHub.current
+                                LaunchedEffect(hub, incomingCode.value) {
+                                    if (hub != null) incomingCode.value?.let { code ->
+                                        hub.show("link", link = code)
+                                        incomingCode.value = null
+                                    }
+                                }
+                                App(shared.value) { shared.value = emptyList() }
+                            }
+                        },
                         onFailure = { Failed(it.userMessage) },
                     )
                 }
@@ -64,6 +85,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        templateLink(intent)
         shared.value = sharedUris(intent)
     }
 

@@ -4,6 +4,10 @@
 *.iml
 build/
 local.properties
+/app/src/release/google-services.json
 captures/
 .externalNativeBuild/
+# Private LUT packs for on-device testing. Exclude from version control.
+/app/src/debug/assets/luts/
+/app/src/debug/assets/lut-swatches.json
 .cxx/

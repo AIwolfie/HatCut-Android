@@ -1,5 +1,8 @@
 package online.aiwolfie.hatcut.ui.home
 
+import online.aiwolfie.hatcut.LocalAds
+import online.aiwolfie.hatcut.LocalHub
+import online.aiwolfie.hatcut.CloudPanel
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.ComponentActivity
@@ -235,7 +238,7 @@ fun HomeScreen(
     var privacy by remember { mutableStateOf(false) }
     var licences by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
-    /** 0 Edit, 1 Projects, 2 Me. */
+    /** 0 Edit, 1 Projects, 2 Settings, 3 Exports. */
     var tab by remember { mutableIntStateOf(0) }
     var searching by remember { mutableStateOf(false) }
     /** Projects ticked in Select; null when not selecting. */
@@ -250,6 +253,7 @@ fun HomeScreen(
     // the Projects tab, however it is reached, takes the mark of the project just edited off
     LaunchedEffect(tab) { if (tab == 1) JustEdited.path = null }
 
+    val hub = LocalHub.current
     val files = projectActions(message = { message = it }, refresh = { refresh++ })
     // a project opened here is the one the Projects tab shows on coming back
     fun edit(path: String, incoming: List<Uri>, then: String?) {
@@ -364,6 +368,8 @@ fun HomeScreen(
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (tab) {
                     0 -> EditTab(
+                        showBanner = !tutorial && !about && !privacy && !feedback && !licences &&
+                            !audioTools && !photoTools && hub?.page == null && interrupted == null,
                         projects = projects.orEmpty(),
                         onNewVideo = ::newVideo,
                         onCaptions = {
@@ -405,6 +411,7 @@ fun HomeScreen(
                         onShowTrash = { showingTrash = it; managing = null },
                         onTrashMenu = { trashMenu = it },
                     )
+                    3 -> RecentExports { message = it }
                     else -> SettingsTab(
                         onRestoreBackup = files.restore,
                         onTutorial = { tutorial = true }, onFeedback = { feedback = true },
@@ -469,6 +476,7 @@ fun HomeScreen(
             ProjectSheet(
                 p,
                 onDismiss = { menuFor = null },
+                onShare = hub?.let { { menuFor = null; it.show("publish", path = p.path) } },
                 onBackup = { menuFor = null; files.backup(p) },
                 onRepair = { menuFor = null; files.inspect(p.path) { message = "Media check complete" } },
                 onRename = { menuFor = null; renaming = p },
@@ -548,7 +556,12 @@ fun HomeScreen(
                 edit(project.path, emptyList(), null)
             }
         }
-        if (about) AboutScreen(onBack = { about = false })
+        if (about) AboutScreen(
+            onBack = { about = false },
+            onFeedback = { feedback = true },
+            onPrivacy = { privacy = true },
+            onLicences = { licences = true },
+        )
         if (privacy) PrivacyScreen { privacy = false }
         if (licences) LicencesScreen(onBack = { licences = false })
         if (tutorial && shared.isEmpty()) {
@@ -557,6 +570,7 @@ fun HomeScreen(
                 tutorial = false
             }, create = { tab = 0; newVideo() })
         }
+        if (hub?.page != null) CloudPanel(hub) { path -> edit(path, emptyList(), null) }
         if (feedback) Feedback(appVersion(app), EMAIL) { feedback = false }
         val idle = !files.busy && !tutorial && !feedback && !about && !privacy && !licences &&
             !audioTools && !photoTools && shared.isEmpty() && capture == null &&
@@ -571,6 +585,7 @@ fun HomeScreen(
 
 @Composable
 private fun EditTab(
+    showBanner: Boolean,
     projects: List<ProjectSummary>,
     onNewVideo: () -> Unit,
     onCaptions: () -> Unit,
@@ -584,12 +599,23 @@ private fun EditTab(
             HeroArt(Modifier.matchParentSize())
             Column(Modifier.fillMaxWidth().statusBarsPadding()) {
                 Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    LocalHub.current?.let { cloud ->
+                        Row(Modifier.clip(RoundedCornerShape(22.dp)).background(Color(0x70000000))
+                            .clickable { cloud.show("gallery") }.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Glyph(LucideIcons.LayoutTemplate, Color.White, size = 18.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Templates", style = ink(14f, FontWeight.SemiBold, Color.White))
+                        }
+                    }
                     Spacer(Modifier.weight(1f))
                     Box(Modifier.size(44.dp).clip(RoundedCornerShape(22.dp)).clickable(onClick = onSearch), contentAlignment = Alignment.Center) {
                         Glyph(LucideIcons.Search, Color.White, size = 24.dp, description = "Search projects")
                     }
                 }
-                Spacer(Modifier.height(176.dp))
+                Box(Modifier.fillMaxWidth().height(176.dp), contentAlignment = Alignment.Center) {
+                    LocalAds.current?.Banner(editor = false, visible = showBanner)
+                }
                 Column(Modifier.padding(horizontal = 16.dp).clickable(onClick = onNewVideo)) {
                     Text("Ready when you are", style = ink(14f, color = Color.White.copy(alpha = 0.92f)))
                     Spacer(Modifier.height(2.dp))
@@ -1036,6 +1062,7 @@ private fun BottomBar(tab: Int, latest: ProjectSummary?, onTab: (Int) -> Unit) {
             listOf(
                 Triple("Edit", LucideIcons.Scissors, 0),
                 Triple("Projects", LucideIcons.Folder, 1),
+                Triple("Exports", LucideIcons.Download, 3),
                 Triple("Settings", LucideIcons.Settings, 2),
             ).forEach { (label, icon, i) ->
                 val on = tab == i
@@ -1088,6 +1115,11 @@ private fun SettingsTab(
             Text("Settings", style = ink(22f, FontWeight.Bold))
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            LocalHub.current?.let { cloud ->
+                SectionLabel("HatCut")
+                SettingRow("Google account", null) { cloud.show("account") }
+                SettingRow("My templates", null) { cloud.show("mine") }
+            }
             SectionLabel("Appearance")
             val theme = LocalThemeChoice.current
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
@@ -1126,6 +1158,9 @@ private fun SettingsTab(
             SettingRow("Clear preview cache", storage?.cache?.let(::size) ?: "…",
                 if ((storage?.cache ?: 0L) > 0L) ({ clearing = true }) else null)
             SectionLabel("Help and updates")
+            LocalAds.current?.let { ads ->
+                if (ads.privacyOptionsRequired) SettingRow("Ad privacy choices", null) { ads.privacyOptions() }
+            }
             SettingRow("Getting started", null, onTutorial)
             SettingRow("Report a bug or send feedback", null, onFeedback)
             SettingRow("Check for updates", null, onCheck)
@@ -1216,7 +1251,7 @@ private fun Page(title: String, onBack: () -> Unit, content: @Composable () -> U
 
 /** Render the bundled web policy offline with native text, without a browser or scripts. */
 @Composable
-private fun PrivacyScreen(onBack: () -> Unit) {
+internal fun PrivacyScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val body = remember {
         context.assets.open("privacy.html").bufferedReader().use { it.readText() }
@@ -1246,40 +1281,99 @@ private const val GITHUB_URL = "https://github.com/AIwolfie"
 private const val YOUTUBE_URL = "https://youtube.com/@AIwolfie"
 private const val EMAIL = "mayankmalaviya3@gmail.com"
 
-/** Project credits and contact links. */
 @Composable
-private fun AboutScreen(onBack: () -> Unit) {
+private fun AboutScreen(
+    onBack: () -> Unit,
+    onFeedback: () -> Unit,
+    onPrivacy: () -> Unit,
+    onLicences: () -> Unit,
+) {
     val context = LocalContext.current
     val version = remember { appVersion(context) }
+    fun open(url: String) {
+        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url))
+        runCatching { context.startActivity(intent) }.onFailure {
+            android.widget.Toast.makeText(context, "Couldn’t open this link", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
     Page("About HatCut", onBack) {
-        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Spacer(Modifier.height(24.dp))
-            Text("HatCut", style = ink(26f, FontWeight.Bold))
-            Spacer(Modifier.height(6.dp))
-            Text("Version $version", style = ink(13f, color = Home.Muted))
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             Spacer(Modifier.height(10.dp))
-            Text("Made by Mayank Malaviya (AIwolfie)", style = ink(15f, FontWeight.SemiBold))
-            Spacer(Modifier.height(28.dp))
-            Text(
-                "A free video editor that keeps your work on your phone. Built on Concat's engine; free " +
-                    "software under the GNU Affero General Public License, version 3 or later.",
-                style = ink(13f, color = Home.Muted).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
-            )
-            Spacer(Modifier.height(20.dp))
-            AboutLink("aiwolfie.online", WEBSITE_URL)
-            AboutLink(EMAIL, "mailto:$EMAIL")
-            AboutLink("github.com/AIwolfie", GITHUB_URL)
-            AboutLink("youtube.com/@AIwolfie", YOUTUBE_URL)
-            Spacer(Modifier.height(20.dp))
-            // the source, as the licence asks of every copy handed on
-            Text("Source code", style = ink(13f, color = Home.Muted))
-            Spacer(Modifier.height(4.dp))
-            AboutLink(SOURCE_URL.removePrefix("https://"), SOURCE_URL)
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFF121622), Color(0xFF163759))))
+                    .padding(20.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Image(
+                        painter = androidx.compose.ui.res.painterResource(online.aiwolfie.hatcut.R.drawable.ic_launcher_foreground),
+                        contentDescription = null,
+                        modifier = Modifier.size(68.dp).clip(RoundedCornerShape(18.dp))
+                            .background(Color(0xFF121622)).border(1.dp, Color(0x33579BFF), RoundedCornerShape(18.dp)),
+                        contentScale = ContentScale.Crop,
+                    )
+                    Spacer(Modifier.width(16.dp))
+                    Column {
+                        Text("HatCut", style = ink(28f, FontWeight.Bold, Color.White))
+                        Text("Version $version", style = ink(13f, FontWeight.Medium, Color(0xFF91DFFF)))
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                Text("Trim clips, layer audio and fine-tune color. Your projects stay on your phone.",
+                    style = ink(15f, color = Color(0xFFE1EDFA)).copy(lineHeight = 21.sp))
+                Spacer(Modifier.height(16.dp))
+                Row(Modifier.fillMaxWidth().height(5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    listOf(3f, 1f, 2f, 4f, 2f).forEachIndexed { index, length ->
+                        Box(Modifier.weight(length).height(5.dp).clip(RoundedCornerShape(2.dp))
+                            .background(if (index % 2 == 0) Color(0xFF579BFF) else Color(0xFF76DDFF)))
+                    }
+                }
+            }
+            Text("Made by Mayank Malaviya", style = ink(17f, FontWeight.SemiBold),
+                modifier = Modifier.padding(start = 4.dp, top = 24.dp, bottom = 10.dp))
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Home.Tile)) {
+                AboutRow(LucideIcons.Speech, "Send feedback", "Report a bug or suggest a feature", action = onFeedback)
+                AboutRow(LucideIcons.Link2, "AIwolfie", "aiwolfie.online", external = true) { open(WEBSITE_URL) }
+                AboutRow(LucideIcons.SquarePlay, "YouTube", "@AIwolfie", external = true) { open(YOUTUBE_URL) }
+                AboutRow(LucideIcons.UserRound, "GitHub", "@AIwolfie", external = true) { open(GITHUB_URL) }
+            }
+            Text("Privacy and open source", style = ink(17f, FontWeight.SemiBold),
+                modifier = Modifier.padding(start = 4.dp, top = 24.dp, bottom = 10.dp))
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Home.Tile)) {
+                AboutRow(LucideIcons.Lock, "Privacy policy", action = onPrivacy)
+                AboutRow(LucideIcons.FolderOpen, "HatCut source code", "AIwolfie/HatCut-Android", external = true) { open(SOURCE_URL) }
+                AboutRow(LucideIcons.ScrollText, "Open-source licenses", action = onLicences)
+            }
+            Text("HatCut uses the Concat engine and is free software under the GNU Affero General Public License, version 3 or later.",
+                style = ink(13f, color = Home.Muted).copy(lineHeight = 19.sp),
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 18.dp))
         }
     }
 }
 
-/** One credit link on the About page, opened in the browser or mail app. */
+@Composable
+private fun AboutRow(
+    icon: ImageVector,
+    label: String,
+    detail: String? = null,
+    external: Boolean = false,
+    action: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = action).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(Home.Sheet),
+            contentAlignment = Alignment.Center) {
+            Glyph(icon, if (Home.dark) Color(0xFF76DDFF) else Color(0xFF155CA8), size = 20.dp)
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(label, style = ink(15f, FontWeight.Medium))
+            if (detail != null) Text(detail, style = ink(13f, color = Home.Muted), modifier = Modifier.padding(top = 2.dp))
+        }
+        Glyph(if (external) LucideIcons.ExternalLink else LucideIcons.ChevronRight, Home.Muted, size = 17.dp)
+    }
+}
+
+/** Email contact at the end of the privacy policy. */
 @Composable
 private fun AboutLink(label: String, url: String) {
     val context = LocalContext.current
@@ -1425,7 +1519,7 @@ private fun TrashSheet(p: ProjectSummary, onDismiss: () -> Unit, onRestore: () -
 
 /** A project's menu: its cover and name at the top, then one row an action. */
 @Composable
-private fun ProjectSheet(p: ProjectSummary, onBackup: () -> Unit, onRepair: () -> Unit, onDismiss: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit) {
+private fun ProjectSheet(p: ProjectSummary, onShare: (() -> Unit)?, onBackup: () -> Unit, onRepair: () -> Unit, onDismiss: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit) {
     val cover = rememberCover(p)
     Scrim(onDismiss, Alignment.BottomCenter) {
         Column(
@@ -1447,6 +1541,7 @@ private fun ProjectSheet(p: ProjectSummary, onBackup: () -> Unit, onRepair: () -
             Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp).height(1.dp).background(Home.Hairline))
             SheetRow(LucideIcons.Pencil, "Rename", onRename)
             SheetRow(LucideIcons.Copy, "Duplicate", onDuplicate)
+            if (onShare != null) SheetRow(LucideIcons.LayoutTemplate, "Share as template", onShare)
             SheetRow(LucideIcons.Download, "Back up project", onBackup)
             SheetRow(LucideIcons.RotateCcw, "Relink missing media", onRepair)
             SheetRow(LucideIcons.Trash2, "Delete", onDelete)

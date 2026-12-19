@@ -1,0 +1,49 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+    function validCode(code) {
+      return code.matches('^[a-zA-Z0-9]{20}$');
+    }
+    function mine() {
+      return resource.data.owner == request.auth.uid;
+    }
+    function smallPage() {
+      return request.query.limit != null && request.query.limit <= 30;
+    }
+    match /templates/{code} {
+      // Direct document reads require the unguessable ID. Queries must filter by owner or visibility.
+      allow get: if signedIn() && validCode(code);
+      allow list: if signedIn() && smallPage() && (mine() || resource.data.discoverable == true);
+      allow create: if signedIn() && validCode(code)
+        && !exists(/databases/$(database)/documents/blockedPublishers/$(request.auth.uid))
+        && request.resource.data.keys().hasOnly(['owner','discoverable','created','v','recipe'])
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.discoverable is bool
+        && request.resource.data.created == request.time
+        && request.resource.data.v == 1
+        && request.resource.data.recipe is string
+        && request.resource.data.recipe.size() >= 20
+        && request.resource.data.recipe.size() <= 48000
+        && request.resource.data.recipe.matches('^[0-9,.-]+$');
+      allow delete: if signedIn() && mine();
+    }
+    match /templateReports/{id} {
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['owner','code','reason','created'])
+        && request.resource.data.owner == request.auth.uid
+        && validCode(request.resource.data.code)
+        && id == request.auth.uid + '_' + request.resource.data.code
+        && request.resource.data.reason in ['spam','abuse','rights','other']
+        && request.resource.data.created == request.time
+        && exists(/databases/$(database)/documents/templates/$(request.resource.data.code));
+      allow get, delete: if signedIn() && mine();
+      allow list: if signedIn() && smallPage() && mine();
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

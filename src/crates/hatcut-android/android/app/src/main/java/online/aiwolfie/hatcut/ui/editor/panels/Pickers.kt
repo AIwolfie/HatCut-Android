@@ -1,7 +1,5 @@
 package online.aiwolfie.hatcut.ui.editor.panels
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,6 +7,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -52,6 +51,7 @@ import online.aiwolfie.hatcut.core.PackageInfo
 import online.aiwolfie.hatcut.core.RowKind
 import online.aiwolfie.hatcut.core.packages
 import online.aiwolfie.hatcut.core.still
+import online.aiwolfie.hatcut.engine.LutFiles
 import online.aiwolfie.hatcut.engine.Threads
 import online.aiwolfie.hatcut.engine.toBitmap
 import online.aiwolfie.hatcut.ui.Glyph
@@ -152,7 +152,7 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
     var searching by remember { mutableStateOf(false) }
     val query = if (kind == "filter") ownQuery else outerQuery
     // the colour-correction packages belong to Adjust, not to the filter shelf
-    val all = rememberPackages(kind).filter {
+    val installed = rememberPackages(kind).filter {
         when (kind) {
             // the colour-correction packages belong to Adjust, not to the filter shelf
             "filter" -> it.id != "concat.adjust" && it.category != "Adjust"
@@ -164,7 +164,12 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
             else -> true
         }
     }
-    val categories = remember(all) { listOf("All") + all.map { it.category }.distinct() }
+    val assets = if (kind == "filter") bundledAssets() else emptyMap()
+    val all = remember(installed, assets) { if (kind == "filter") filterShelf(installed, assets) else installed }
+    val categories = remember(all) {
+        val first = if (kind == "filter") listOf("All", BUILT_INS, PERSONAL) else listOf("All")
+        (first + all.map { it.category }).distinct()
+    }
     var category by remember { mutableIntStateOf(0) }
     // the bookmark at the head of the shelf: what was kept by a long press
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -195,12 +200,12 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
         }
     }
     var intensity by remember(clip?.id) { mutableFloatStateOf(100f) }
-    // a look of the user's own: a .cube table from the phone, then shown under Imported and put on
     var importedLook by remember { mutableStateOf<String?>(null) }
-    val importLook = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) vm.importLook(uri) { id -> PackageCache.changed(kind); importedLook = id }
-    }
     var removing by remember { mutableStateOf<PackageInfo?>(null) }
+    val actions = if (kind == "filter") lutActions(vm, { removing = it }) { id ->
+        PackageCache.changed(kind)
+        importedLook = id
+    } else null
     // the chosen effect's own settings, opened by tapping its tile again
     var adjusting by remember(clip?.id) { mutableStateOf(false) }
 
@@ -277,12 +282,6 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
                         Modifier.padding(start = 12.dp).size(32.dp).clip(CircleShape).background(Color(0xFF3A3A3A)).clickable { searching = true },
                         contentAlignment = Alignment.Center,
                     ) { Glyph(LucideIcons.Search, Palette.DockText, size = 16.dp, description = "Search filters") }
-                    // a .cube table from the phone, made a filter of the user's own
-                    Box(
-                        Modifier.padding(start = 8.dp).size(32.dp).clip(CircleShape).background(Color(0xFF3A3A3A))
-                            .clickable { importLook.launch(arrayOf("*/*")) },
-                        contentAlignment = Alignment.Center,
-                    ) { Glyph(LucideIcons.Upload, Palette.DockText, size = 16.dp, description = "Import a .cube look") }
                     KeptTab(keptTab) { keptTab = true }
                     Box(Modifier.weight(1f)) { Tabs(categories, if (keptTab) -1 else category) { category = it; keptTab = false } }
                 }
@@ -304,51 +303,80 @@ private fun ColumnScope.PackagesContent(vm: EditorViewModel, kind: String, targe
             return@run
         }
         val none = if (query.isBlank() && !keptTab) 1 else 0
-        ChoiceGrid(shown.size + none, Modifier.weight(1f)) { i ->
-            if (i < none) {
-                if (kind == "filter") {
-                    FilterTile(null, current == null, onClick = { apply(null) }) {
-                        Glyph(LucideIcons.CircleSlash, Palette.TextSecondary, size = 26.dp)
-                    }
-                } else {
-                    GridTile("None", current == null, onClick = { apply(null) }) {
-                        Glyph(LucideIcons.CircleSlash, Palette.TextSecondary, size = 26.dp)
-                    }
-                }
-            } else if (kind == "filter") {
-                val p = shown[i - none]
-                val picture = rememberPreview(vm, p.id)
-                val onLongClick = if (p.id.startsWith("user.")) ({ removing = p }) else ({ keep(p) })
-                FilterTile(p.name, current == p.id, onClick = { apply(p) }, band = remember(picture) { picture?.let(::bandColour) }, onLongClick = onLongClick) {
-                    PreviewPicture(picture, p.id)
-                    if (p.id in kept) KeptMark()
-                }
-            } else {
-                val p = shown[i - none]
-                // a chosen effect with settings of its own offers Adjust on its tile
-                val adjustable = kind == "effect" && onClip && current == p.id && adjustable(p).isNotEmpty()
-                GridTile(
-                    p.name,
-                    current == p.id,
-                    onClick = { if (adjustable) adjusting = true else apply(p) },
-                    onLongClick = if (keepable) ({ keep(p) }) else null,
-                ) {
-                    if (kind == "audio") {
-                        Box(Modifier.fillMaxSize().background(tileBrush(p.id)), contentAlignment = Alignment.Center) {
-                            Glyph(LucideIcons.AudioWaveform, Color(0xCCFFFFFF), size = 26.dp)
+        val tools = if (actions != null && none == 1 && categories.getOrNull(category) == PERSONAL) 2 else 0
+        val source = if (assets.isNotEmpty() && shown.any { it.id in assets }) lutSource(vm) else null
+        if (query.isNotBlank() && shown.isEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text("No matches", style = Type.Small)
+            }
+        } else androidx.compose.runtime.key(category, keptTab, query) {
+            ChoiceGrid(shown.size + none + tools, Modifier.weight(1f)) { i ->
+                if (i < none) {
+                    if (kind == "filter") {
+                        FilterTile("None", current == null, onClick = { apply(null) }) {
+                            Glyph(LucideIcons.CircleSlash, Palette.TextSecondary, size = 26.dp)
                         }
                     } else {
-                        PreviewTile(vm, p.id)
+                        GridTile("None", current == null, onClick = { apply(null) }) {
+                            Glyph(LucideIcons.CircleSlash, Palette.TextSecondary, size = 26.dp)
+                        }
                     }
-                    if (p.id in kept) KeptMark()
-                    if (adjustable) {
-                        Column(
-                            Modifier.fillMaxSize().background(Color(0x99000000)),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Glyph(LucideIcons.SlidersHorizontal, Color.White, size = 20.dp)
-                            Text("Adjust", style = Type.Small.copy(color = Color.White, fontSize = 11.sp))
+                } else if (i < none + tools && actions != null) {
+                    val importing = i == none
+                    FilterTile(if (importing) "Import .cube" else "Create LUT", false,
+                        onClick = if (importing) actions.pick else actions.create) {
+                        Glyph(if (importing) LucideIcons.Download else LucideIcons.Plus, Palette.Accent, size = 24.dp)
+                    }
+                } else if (kind == "filter") {
+                    val p = shown[i - none - tools]
+                    val asset = assets[p.id]
+                    val picture = if (asset != null) lutPicture(source, asset) else rememberPreview(vm, p.id)
+                    FilterTile(p.name, current == p.id, onClick = {
+                        if (asset != null && installed.none { it.id == p.id }) {
+                            vm.stop()
+                            vm.installLook({ LutFiles.bundled(it, asset) }) {
+                                PackageCache.changed(kind)
+                                apply(p)
+                            }
+                        } else apply(p)
+                    }, band = remember(picture) { picture?.let(::bandColour) }, onLongClick = { keep(p) }) {
+                        PreviewPicture(picture, p.id)
+                        if (p.category == PERSONAL && actions != null) {
+                            Box(Modifier.align(Alignment.TopEnd).size(32.dp).clip(CircleShape)
+                                .background(Color(0x99000000)).clickable { actions.manage(p) },
+                                contentAlignment = Alignment.Center) {
+                                Glyph(LucideIcons.Ellipsis, Color.White, size = 18.dp, description = "Manage ${p.name}")
+                            }
+                        }
+                        if (p.id in kept) KeptMark()
+                    }
+                } else {
+                    val p = shown[i - none]
+                    // a chosen effect with settings of its own offers Adjust on its tile
+                    val adjustable = kind == "effect" && onClip && current == p.id && adjustable(p).isNotEmpty()
+                    GridTile(
+                        p.name,
+                        current == p.id,
+                        onClick = { if (adjustable) adjusting = true else apply(p) },
+                        onLongClick = if (keepable) ({ keep(p) }) else null,
+                    ) {
+                        if (kind == "audio") {
+                            Box(Modifier.fillMaxSize().background(tileBrush(p.id)), contentAlignment = Alignment.Center) {
+                                Glyph(LucideIcons.AudioWaveform, Color(0xCCFFFFFF), size = 26.dp)
+                            }
+                        } else {
+                            PreviewTile(vm, p.id)
+                        }
+                        if (p.id in kept) KeptMark()
+                        if (adjustable) {
+                            Column(
+                                Modifier.fillMaxSize().background(Color(0x99000000)),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                Glyph(LucideIcons.SlidersHorizontal, Color.White, size = 20.dp)
+                                Text("Adjust", style = Type.Small.copy(color = Color.White, fontSize = 11.sp))
+                            }
                         }
                     }
                 }
@@ -410,7 +438,7 @@ private fun KeptTab(on: Boolean, onClick: () -> Unit) {
 /** A small bookmark at a kept tile's top right. */
 @Composable
 private fun BoxScope.KeptMark() {
-    Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(18.dp).clip(CircleShape).background(Color(0x99000000)), contentAlignment = Alignment.Center) {
+    Box(Modifier.align(Alignment.TopStart).padding(4.dp).size(18.dp).clip(CircleShape).background(Color(0x99000000)), contentAlignment = Alignment.Center) {
         Glyph(LucideIcons.Bookmark, Color.White, size = 11.dp)
     }
 }
@@ -1039,13 +1067,14 @@ private fun FilterTile(
         content()
         if (label != null) {
             Box(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(22.dp).background(band ?: Color(0xCC3A3A3A)),
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(min = 22.dp).background(band ?: Color(0xCC3A3A3A)),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     label,
-                    style = Type.Small.copy(fontSize = 11.5.sp, color = Color.White),
-                    maxLines = 1,
+                    style = Type.Small.copy(fontSize = 11.sp, lineHeight = 13.sp, color = Color.White,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                    maxLines = 2,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )

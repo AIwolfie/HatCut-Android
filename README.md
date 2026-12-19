@@ -6,7 +6,7 @@
 
 ### Cut. Style. Export. Done.
 
-**A private, open-source Android video editor with a Rust engine — no accounts, no cloud, no watermark.**
+**An open-source Android video editor with a Rust engine, on-device editing and shareable templates.**
 
 [![Made by AIwolfie](https://img.shields.io/badge/Made%20by-Mayank%20Malaviya%20(AIwolfie)-7C3AED?style=for-the-badge&logo=starship&logoColor=white)](https://aiwolfie.online)
 [![GitHub](https://img.shields.io/badge/GitHub-AIwolfie-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/AIwolfie)
@@ -20,7 +20,7 @@
 ![UI](https://img.shields.io/badge/UI-Kotlin%20%2B%20Jetpack%20Compose-4285F4?style=flat-square&logo=kotlin&logoColor=white)
 ![License](https://img.shields.io/badge/License-AGPL--3.0--or--later-7C3AED?style=flat-square&logo=opensourceinitiative&logoColor=white)
 ![Status](https://img.shields.io/badge/Status-Beta-F59E0B?style=flat-square)
-![Local & Private](https://img.shields.io/badge/Privacy-100%25%20on--device-10B981?style=flat-square&logo=shield&logoColor=white)
+[![Privacy](https://img.shields.io/badge/Media-on--device-10B981?style=flat-square&logo=shield&logoColor=white)](https://hatcut-df2e4.web.app/privacy.html)
 
 <br>
 
@@ -52,7 +52,7 @@
 | 🔤 **Text that pops** | Templates, fonts, styles, word art, bubbles, animations and text-to-speech. |
 | 🎙️ **Captions & audio** | On-device auto captions, voiceover, sound effects, voice isolation and noise reduction. |
 | 🧠 **AI on-device** | Background removal, photo enhancement and speech tools run locally — no cloud required. |
-| 🔒 **Yours alone** | No account, no ads, no telemetry, no uploads. Your projects never leave your phone. |
+| 🔒 **Yours alone** | Google sign-in for production. Share reusable timing and style while your footage stays on your phone. |
 | 🆓 **Free & open source** | AGPL-3.0-or-later. Read it, fork it, improve it. |
 
 ---
@@ -79,6 +79,7 @@
 
 ### 🎨 Looks & effects
 - 80+ filters previewed on your own clip
+- **Filters → LUTs** shows built-in looks on your clip. Tap a thumbnail to apply it or choose **None** to clear it. Under **Filters → My LUTs**, choose **Import .cube** or **Create LUT**. Tap **…** on a personal look to save, share or remove it.
 - Video effects: Motion, Light, Distort, Retro, Stylize, Split, Blur
 - Transitions: Dissolve, Glitch, RGB Split, Iris, Shape Wipe, Light Leak and more
 - Body effects, relight, retouch, enhance
@@ -120,17 +121,18 @@
 - Export as video, GIF or still photo
 - Estimated file size before export
 - Saves to gallery and shares to any app
+- Open **Exports** to browse, open or share the 50 most recent videos, photos and GIFs in HatCut’s gallery folders. Tap **Refresh** after moving or deleting files.
 - Background export with progress notification
 
 </td>
 <td width="50%" valign="top">
 
 ### 🔐 Privacy first
-- No account or sign-in
-- No ads, no tracking, no analytics
-- No cloud storage or uploads
+- Google sign-in and account deletion in production
+- AdMob banners on Home and in the editor, with a standard interstitial after successful exports
+- Optional templates in Firestore with placeholders for all media and text
 - Models download only when you ask for a feature
-- Works offline after setup
+- Edit locally after sign-in. Sharing requires a connection.
 
 </td>
 </tr>
@@ -197,6 +199,22 @@ Select a clip, tap **Edit**, then scroll the bottom toolbar to **Mask → Custom
 </div>
 
 ---
+
+## AdMob
+
+The release variant uses Google Mobile Ads and User Messaging Platform. Home uses an inline adaptive banner. The editor reserves a separate strip above its toolbar on screens with enough room. At any resolution, including 720p and 1080p, export saves the file before checking for a ready interstitial. Failed and canceled exports skip ads. No reward is required.
+
+Use `-Phatcut.testAds=true` for release-variant QA with Google's sample units. The local debug variant has no advertising SDK. Follow the [release checklist](docs/play-privacy.md) before publishing.
+
+## Templates
+
+In the production app, choose **Projects → ⋯ → Share as template**. Create a link or opt into the public gallery. Open **Templates** from Home to browse or paste a link. Fill slots with your own files and edit placeholder titles in the new project. **Settings → My templates** lets you revoke links. See [configuration and limits](docs/templates.md), [privacy](https://hatcut-df2e4.web.app/privacy.html) and [account deletion](https://hatcut-df2e4.web.app/delete-account.html).
+
+## LUT packs
+
+Put individual, redistribution-cleared 3D `.cube` files directly in [assets/luts](src/crates/hatcut-android/android/app/src/main/assets/luts/) and rebuild. Unzip packs first. Use unique, short ASCII filenames. The engine normalizes spaces and punctuation to hyphens and ignores case. Give a revised look a new name so existing edits keep their original colors. Built-in looks install locally on first use.
+
+Imports support 3D tables with 2 to 65 samples per channel, up to 24 MiB per file. Created looks use a 33×33×33 RGB table. The creator saves its own color controls. Project effects, masks, grain, and spatial edits remain in the project. Imported and created looks live in the app's filter library. Save their .cube files separately when moving a project to another phone. Share only files you have rights to distribute.
 
 ## Project safety and playback
 

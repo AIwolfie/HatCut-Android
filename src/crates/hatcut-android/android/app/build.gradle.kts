@@ -4,6 +4,16 @@ import org.gradle.process.ExecOperations
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    id("com.google.gms.google-services") version "4.6.0"
+}
+
+// Only release has a Firebase app. The debug package is local-only.
+googleServices {
+    missingGoogleServicesStrategy = com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy.IGNORE
+}
+tasks.matching { it.name == "processReleaseGoogleServices" }.configureEach {
+    val config = layout.projectDirectory.file("src/release/google-services.json")
+    doFirst { check(config.asFile.isFile) { "Provide the production src/release/google-services.json" } }
 }
 
 // The Rust half of the app: this Gradle project is the android/ folder of the `hatcut-android`
@@ -277,6 +287,7 @@ android {
             applicationIdSuffix = ".debug"
         }
         release {
+            buildConfigField("boolean", "TEST_ADS", providers.gradleProperty("hatcut.testAds").orNull.toBoolean().toString())
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -299,6 +310,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures {
+        buildConfig = true
         compose = true
     }
 }
@@ -366,6 +378,15 @@ tasks.configureEach {
 }
 
 dependencies {
+    add("releaseImplementation", "com.google.android.gms:play-services-ads:25.6.0")
+    add("releaseImplementation", "com.google.android.ump:user-messaging-platform:4.0.0")
+    add("releaseImplementation", platform("com.google.firebase:firebase-bom:35.3.0"))
+    add("releaseImplementation", "com.google.firebase:firebase-auth")
+    add("releaseImplementation", "com.google.firebase:firebase-firestore")
+    add("releaseImplementation", "androidx.credentials:credentials:1.3.0")
+    add("releaseImplementation", "androidx.credentials:credentials-play-services-auth:1.3.0")
+    add("releaseImplementation", "com.google.android.libraries.identity.googleid:googleid:1.1.1")
+    add("releaseImplementation", "org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
     implementation("com.google.android.play:app-update:2.1.0")
     implementation("com.google.android.play:review:2.0.2")
     testImplementation("org.json:json:20250517")

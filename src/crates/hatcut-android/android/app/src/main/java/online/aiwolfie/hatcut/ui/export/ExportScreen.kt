@@ -93,6 +93,8 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val appContext = context.applicationContext
+    val ads = online.aiwolfie.hatcut.LocalAds.current
+    var showedAd by remember { mutableStateOf(false) }
     var stage by remember { mutableStateOf<Stage>(Stage.Running) }
     var cover by remember { mutableStateOf<Bitmap?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
@@ -225,6 +227,8 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
             } else {
                 notice = if (gif || photo) "Saved to Pictures" else "Saved to your device"
                 stage = Stage.Done(uri)
+                // A saved file is the break. Never wait for an ad or retry it later.
+                if (!cancelling) showedAd = runCatching { ads?.showAfterSave() == true }.getOrDefault(false)
             }
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             if (started) runCatching { cancelExport() }
@@ -280,7 +284,7 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
                 contentAlignment = Alignment.Center,
             ) {
                 val st = stage
-                if (st is Stage.Done && !vm.exportGif && !vm.exportPhoto) {
+                if (st is Stage.Done && !vm.exportGif && !vm.exportPhoto && ads?.presenting != true) {
                     // the finished video, playing quietly in place of the cover
                     androidx.compose.ui.viewinterop.AndroidView(
                         factory = { ctx ->
@@ -328,7 +332,7 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
                     }
                 }
                 is Stage.Done -> {
-                    ExportReview()
+                    if (!showedAd) ExportReview()
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Glyph(LucideIcons.CircleCheck, Palette.Accent, size = 20.dp)
                         Spacer(Modifier.width(6.dp))

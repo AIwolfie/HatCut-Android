@@ -96,6 +96,10 @@ fun EditorScreen(path: String, incoming: List<Uri>, then: String? = null, close:
     LaunchedEffect(Unit) { vm.open(incoming, then) }
     // a project gets its cover as soon as it has a picture, in case the app is not left cleanly
     val hasMedia = (vm.timeline?.durationUs ?: 0L) > 0L
+    val ads = online.aiwolfie.hatcut.LocalAds.current
+    LaunchedEffect(ads, hasMedia, exporting) {
+        if (hasMedia && !exporting) ads?.preloadExport()
+    }
     LaunchedEffect(hasMedia) {
         if (hasMedia && !java.io.File(vm.path, "cover.jpg").exists()) saveCover(vm)
     }
@@ -159,6 +163,8 @@ fun EditorScreen(path: String, incoming: List<Uri>, then: String? = null, close:
     androidx.compose.material3.MaterialTheme(colorScheme = androidx.compose.material3.darkColorScheme(primary = Palette.Accent)) {
         Box(Modifier.fillMaxSize().background(Palette.EditorTop)) {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                ads?.Banner(editor = true, visible = !vm.fullscreen && !exporting && !vm.exportSheet &&
+                    !vm.editingCover && !vm.toolSearch && !vm.recording && vm.busy == null)
                 TopBar(vm = vm, onClose = ::leave, onExport = ::export)
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                     // the preview and the timeline share what the bars leave, about 60:40
@@ -209,10 +215,9 @@ object EditorMetrics {
 
 @Composable
 private fun TopBar(vm: EditorViewModel, onClose: () -> Unit, onExport: () -> Unit) {
-    val dark = online.aiwolfie.hatcut.ui.LocalDark.current
-    val icon = if (dark) Palette.DockText else Color(0xFF171920)
+    val icon = Palette.DockText
     Row(
-        Modifier.fillMaxWidth().background(if (dark) Palette.EditorTop else Color.White).height(EditorMetrics.TopBarHeight).padding(horizontal = 4.dp),
+        Modifier.fillMaxWidth().background(Palette.EditorTop).height(EditorMetrics.TopBarHeight).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.padding(start = 6.dp).size(44.dp, 50.dp).clickable(onClick = onClose), contentAlignment = Alignment.Center) {

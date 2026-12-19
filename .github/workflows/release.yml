@@ -119,6 +119,13 @@ jobs:
             echo "::warning::No release key: this dry run is signed with the debug key"
           fi
 
+      - name: Configure production Firebase
+        env:
+          CONFIG: ${{ secrets.HATCUT_GOOGLE_SERVICES_JSON }}
+        run: |
+          test -n "$CONFIG" || { echo "::error::Missing HATCUT_GOOGLE_SERVICES_JSON"; exit 1; }
+          printf '%s' "$CONFIG" > src/crates/hatcut-android/android/app/src/release/google-services.json
+
       - name: Build
         env:
           VERSION: ${{ steps.v.outputs.version }}
